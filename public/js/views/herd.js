@@ -19,6 +19,15 @@ export function renderHerdView(state, actions) {
     (state.withdrawals || []).map((w) => w.animalId).filter(Boolean)
   );
 
+  const elTotal = document.getElementById("herdTotal");
+  const elMales = document.getElementById("herdMales");
+  const elFemales = document.getElementById("herdFemales");
+  const elWd = document.getElementById("herdWithdrawals");
+  if (elTotal) elTotal.textContent = String(animals.length);
+  if (elMales) elMales.textContent = String(animals.filter((a) => a.sex === "M").length);
+  if (elFemales) elFemales.textContent = String(animals.filter((a) => a.sex === "F").length);
+  if (elWd) elWd.textContent = String(withdrawalByAnimal.size);
+
   if (sub === "animals") {
     const q = (state.herdSearch || "").toLowerCase();
     const filtered = animals.filter((a) => {
