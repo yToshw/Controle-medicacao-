@@ -75,6 +75,11 @@ export const api = {
   updateSanitary: (id, data) => request(`/api/sanitary/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteSanitary: (id) => request(`/api/sanitary/${id}`, { method: "DELETE" }),
 
+  getFormulas: () => request("/api/formulas"),
+  createFormula: (data) => request("/api/formulas", { method: "POST", body: JSON.stringify(data) }),
+  updateFormula: (id, data) => request(`/api/formulas/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteFormula: (id) => request(`/api/formulas/${id}`, { method: "DELETE" }),
+
   getAgenda: (days = 7) => request(`/api/agenda?days=${days}`),
   getFinance: (month = "") => request(`/api/reports/finance${month ? `?month=${month}` : ""}`),
   getFinanceCsvUrl: (month = "") => `/api/reports/finance?format=csv${month ? `&month=${month}` : ""}`,

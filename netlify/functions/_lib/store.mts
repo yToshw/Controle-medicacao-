@@ -31,6 +31,8 @@ import {
 import type {
   AnimalRecord,
   ApplyMedicationsPayload,
+  CustomFormulaItem,
+  CustomFormulaRecord,
   FarmDatabase,
   LotRecord,
   MedRecord,
@@ -79,6 +81,7 @@ function createEmptyDb(): FarmDatabase {
     treatmentDoses: [],
     movements: [],
     sanitaryEvents: [],
+    customFormulas: [],
   };
 }
 
@@ -382,6 +385,30 @@ function mapSanitary(r: Record<string, unknown>): SanitaryEventRecord {
   };
 }
 
+function mapCustomFormula(r: Record<string, unknown>): CustomFormulaRecord {
+  const rawItems = Array.isArray(r.items_json) ? r.items_json : [];
+  const items: CustomFormulaItem[] = rawItems
+    .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === "object"))
+    .map((it) => ({
+      medicationId: String(it.medicationId ?? ""),
+      medicationName: String(it.medicationName ?? ""),
+      doseMl: Math.max(0.1, round2(Number(it.doseMl) || 0)),
+      via: it.via ? String(it.via) : undefined,
+      durationDays: it.durationDays ? Math.max(1, Math.round(Number(it.durationDays))) : undefined,
+    }))
+    .filter((it) => it.medicationId || it.medicationName);
+
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    disease: String(r.disease ?? ""),
+    items,
+    note: String(r.note ?? ""),
+    createdAt: toIsoString(r.created_at),
+    updatedAt: toIsoString(r.updated_at),
+  };
+}
+
 // =========================================================================
 // Leitura / Escrita unificada do snapshot FarmDatabase (Blobs ou Postgres)
 // =========================================================================
@@ -431,6 +458,9 @@ export async function loadFarmDatabase(context?: Context): Promise<LoadedDbHandl
       }
       await store.setJSON(FARM_DB_V2_KEY, data);
     }
+    if (!Array.isArray(data.customFormulas)) {
+      data.customFormulas = [];
+    }
     const dbRef = data;
     return {
       backend: "blobs",
@@ -455,7 +485,7 @@ export async function loadFarmDatabase(context?: Context): Promise<LoadedDbHandl
 
   // Modo Postgres (Neon / Supabase Free Tier)
   const pool = await ensurePgReady(context);
-  const [medsR, padR, lotR, aniR, weiR, movPadR, trR, doseR, movR, sanR] = await Promise.all([
+  const [medsR, padR, lotR, aniR, weiR, movPadR, trR, doseR, movR, sanR, cfR] = await Promise.all([
     pool.query("SELECT * FROM medications ORDER BY name ASC, id ASC"),
     pool.query("SELECT * FROM paddocks ORDER BY name ASC"),
     pool.query("SELECT * FROM lots ORDER BY name ASC"),
@@ -466,6 +496,7 @@ export async function loadFarmDatabase(context?: Context): Promise<LoadedDbHandl
     pool.query("SELECT * FROM treatment_doses ORDER BY scheduled_for ASC LIMIT 1000"),
     pool.query("SELECT * FROM movements ORDER BY occurred_at DESC LIMIT 1000"),
     pool.query("SELECT * FROM sanitary_events ORDER BY due_date ASC LIMIT 500"),
+    pool.query("SELECT * FROM custom_formulas ORDER BY updated_at DESC LIMIT 200"),
   ]);
 
   const db: FarmDatabase = {
@@ -481,6 +512,7 @@ export async function loadFarmDatabase(context?: Context): Promise<LoadedDbHandl
     treatmentDoses: doseR.rows.map(mapDose),
     movements: movR.rows.map(mapMovement),
     sanitaryEvents: sanR.rows.map(mapSanitary),
+    customFormulas: cfR.rows.map(mapCustomFormula),
   };
 
   return { backend: "postgres", db, pgPool: pool };
@@ -1835,4 +1867,117 @@ export async function getFinanceReportData(context?: Context, month?: string) {
     db: handle.db,
     report: buildFinanceReport(handle.db, { month }),
   };
+}
+
+// =========================================================================
+// Formulas Personalizadas
+// =========================================================================
+
+function normalizeFormulaItems(rawItems: unknown, meds: MedRecord[]): CustomFormulaItem[] {
+  if (!Array.isArray(rawItems)) return [];
+  const out: CustomFormulaItem[] = [];
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") continue;
+    const o = raw as Record<string, unknown>;
+    const doseMl = round2(Number(o.doseMl) || 0);
+    if (doseMl <= 0) continue;
+    const med = findMedByIdOrName(meds, o.medicationId as string, o.medicationName as string);
+    const medicationId = med?.id || String(o.medicationId ?? "").trim();
+    const medicationName = med?.name || String(o.medicationName ?? "").trim();
+    if (!medicationId && !medicationName) continue;
+    out.push({
+      medicationId,
+      medicationName,
+      doseMl,
+      via: o.via ? String(o.via).trim() : undefined,
+      durationDays: o.durationDays ? Math.max(1, Math.round(Number(o.durationDays))) : undefined,
+    });
+  }
+  return out;
+}
+
+export async function listCustomFormulas(context?: Context) {
+  const handle = await loadFarmDatabase(context);
+  return { formulas: handle.db.customFormulas || [] };
+}
+
+export async function createCustomFormula(context: Context | undefined, input: Record<string, unknown>) {
+  const handle = await loadFarmDatabase(context);
+  const name = String(input.name ?? "").trim();
+  if (!name) throw new Error("Nome da fórmula personalizada é obrigatório.");
+  const items = normalizeFormulaItems(input.items, handle.db.medications);
+  if (items.length === 0) {
+    throw new Error("Adicione pelo menos uma medicação com dose maior que zero.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const rec: CustomFormulaRecord = {
+    id: newId("frm"),
+    name,
+    disease: String(input.disease ?? "").trim(),
+    items,
+    note: String(input.note ?? "").trim(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (!Array.isArray(handle.db.customFormulas)) handle.db.customFormulas = [];
+  handle.db.customFormulas.unshift(rec);
+
+  if (handle.backend === "postgres" && handle.pgPool) {
+    await handle.pgPool.query(
+      `INSERT INTO custom_formulas (id, name, disease, items_json, note, created_at, updated_at)
+       VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7)`,
+      [rec.id, rec.name, rec.disease, JSON.stringify(rec.items), rec.note, rec.createdAt, rec.updatedAt]
+    );
+  } else {
+    await commitIfBlobs(handle);
+  }
+  return rec;
+}
+
+export async function updateCustomFormula(
+  context: Context | undefined,
+  id: string,
+  patch: Record<string, unknown>
+) {
+  const handle = await loadFarmDatabase(context);
+  if (!Array.isArray(handle.db.customFormulas)) handle.db.customFormulas = [];
+  const rec = handle.db.customFormulas.find((f) => f.id === id);
+  if (!rec) return null;
+
+  if (patch.name !== undefined && String(patch.name).trim()) rec.name = String(patch.name).trim();
+  if (patch.disease !== undefined) rec.disease = String(patch.disease ?? "").trim();
+  if (patch.note !== undefined) rec.note = String(patch.note ?? "").trim();
+  if (patch.items !== undefined) {
+    const nextItems = normalizeFormulaItems(patch.items, handle.db.medications);
+    if (nextItems.length === 0) throw new Error("A fórmula deve ter pelo menos uma medicação.");
+    rec.items = nextItems;
+  }
+  rec.updatedAt = new Date().toISOString();
+
+  if (handle.backend === "postgres" && handle.pgPool) {
+    await handle.pgPool.query(
+      `UPDATE custom_formulas SET name=$1, disease=$2, items_json=$3::jsonb, note=$4, updated_at=NOW() WHERE id=$5`,
+      [rec.name, rec.disease, JSON.stringify(rec.items), rec.note, id]
+    );
+  } else {
+    await commitIfBlobs(handle);
+  }
+  return rec;
+}
+
+export async function deleteCustomFormula(context: Context | undefined, id: string) {
+  const handle = await loadFarmDatabase(context);
+  if (!Array.isArray(handle.db.customFormulas)) return false;
+  const idx = handle.db.customFormulas.findIndex((f) => f.id === id);
+  if (idx < 0) return false;
+  handle.db.customFormulas.splice(idx, 1);
+
+  if (handle.backend === "postgres" && handle.pgPool) {
+    await handle.pgPool.query("DELETE FROM custom_formulas WHERE id=$1", [id]);
+  } else {
+    await commitIfBlobs(handle);
+  }
+  return true;
 }

@@ -228,9 +228,19 @@
 
     <!-- TAB: FÓRMULAS -->
     <section class="tab-panel" id="tab-formulas">
-      <div class="search-box" style="margin-bottom:10px;">
-        <input type="search" id="formulaSearch" placeholder="Buscar protocolo por doença ou medicamento...">
+      <div class="toolbar">
+        <div class="search-box">
+          <input type="search" id="formulaSearch" placeholder="Buscar fórmula personalizada ou protocolo por doença/remédio...">
+        </div>
+        <div class="med-actions">
+          <button type="button" class="btn-sm btn-ok" id="btnApplyAdHocCombo">Aplicar Vários Agora</button>
+          <button type="button" class="btn-sm btn-primary" id="btnNewCustomFormula">+ Fórmula Personalizada</button>
+        </div>
       </div>
+      <div class="section-heading">Minhas Fórmulas Personalizadas</div>
+      <div class="accordion-list" id="customFormulaList" style="margin-bottom:14px;"></div>
+
+      <div class="section-heading">Protocolos &amp; Fórmulas Padrão</div>
       <div class="accordion-list" id="formulaList"></div>
     </section>
 
@@ -678,6 +688,43 @@
         <div class="modal-footer">
           <button type="button" data-close-modal="sanitaryModal">Cancelar</button>
           <button type="submit" class="btn-primary">Agendar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Fórmula Personalizada -->
+  <div class="modal-backdrop" id="customFormulaModal">
+    <div class="modal">
+      <h2 id="cfModalTitle">Nova Fórmula Personalizada</h2>
+      <form id="customFormulaForm">
+        <input type="hidden" id="cfId">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cfName">Nome da Fórmula *</label>
+            <input type="text" id="cfName" required placeholder="Ex: Combo Diarreia Bezerro">
+          </div>
+          <div class="form-group">
+            <label for="cfDisease">Doença / Indicação</label>
+            <input type="text" id="cfDisease" placeholder="Ex: Diarreia, Pneumonia, Pós-parto">
+          </div>
+        </div>
+        <div class="form-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label style="margin:0;">Remédios e Doses Padrão (mL) *</label>
+            <button type="button" class="btn-sm btn-ok" id="btnAddCfItem">+ Remédio</button>
+          </div>
+          <div id="cfItemsContainer"></div>
+        </div>
+        <div id="cfAlertsBox"></div>
+        <div class="form-group">
+          <label for="cfNote">Observação</label>
+          <input type="text" id="cfNote" placeholder="Ex: Aplicar em lados separados, repetir 48h">
+        </div>
+        <div class="modal-footer" style="flex-wrap:wrap;">
+          <button type="button" data-close-modal="customFormulaModal">Cancelar</button>
+          <button type="submit">Salvar Fórmula</button>
+          <button type="button" class="btn-primary" id="btnSaveAndApplyFormula">Salvar e Aplicar</button>
         </div>
       </form>
     </div>

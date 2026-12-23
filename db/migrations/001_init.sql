@@ -148,6 +148,16 @@ CREATE TABLE IF NOT EXISTS sanitary_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS custom_formulas (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  disease TEXT NOT NULL DEFAULT '',
+  items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_movements_occurred_at ON movements (occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_movements_med_id ON movements (medication_id);
 CREATE INDEX IF NOT EXISTS idx_movements_animal_id ON movements (animal_id);

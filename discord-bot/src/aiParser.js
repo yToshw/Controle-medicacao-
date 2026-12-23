@@ -1,6 +1,45 @@
 import { GoogleGenAI, Type } from "@google/genai";
 
-const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+const FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
+const MODEL_TIMEOUT_MS = 22000;
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`Timeout (${Math.round(ms / 1000)}s) em ${label}`);
+      err.status = 504;
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+async function generateWithFallback(ai, params) {
+  const candidates = [MODEL, ...FALLBACK_MODELS.filter((m) => m !== MODEL)];
+  let lastErr = null;
+  for (const model of candidates) {
+    const t0 = Date.now();
+    try {
+      const res = await withTimeout(
+        ai.models.generateContent({ model, ...params }),
+        MODEL_TIMEOUT_MS,
+        model
+      );
+      console.log(`[ai] ${model} respondeu em ${Date.now() - t0}ms`);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      const status = err?.status;
+      console.warn(`[ai] ${model} falhou (${status || "err"}) em ${Date.now() - t0}ms: ${String(err?.message || err).slice(0, 140)}`);
+      if (![404, 429, 500, 503, 504].includes(status)) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr || new Error("Nenhum modelo Gemini respondeu.");
+}
 
 let aiClient = null;
 function getAi() {
@@ -15,6 +54,18 @@ const RESPONSE_SCHEMA = {
   properties: {
     intent: {
       type: Type.STRING,
+      enum: [
+        "apply_meds",
+        "restock_med",
+        "record_weighing",
+        "move_paddock",
+        "query_stock",
+        "query_dose",
+        "query_withdrawals",
+        "query_agenda",
+        "query_finance",
+        "unknown",
+      ],
       description:
         "Uma das ações: apply_meds, restock_med, record_weighing, move_paddock, query_stock, query_dose, query_withdrawals, query_agenda, query_finance, unknown",
     },
@@ -114,8 +165,7 @@ export function isAudioAttachment(attachment) {
 
 export async function parseTextCommand(text, snapshot) {
   const ai = getAi();
-  const response = await ai.models.generateContent({
-    model: MODEL,
+  const response = await generateWithFallback(ai, {
     contents: [
       {
         role: "user",
@@ -162,8 +212,7 @@ export async function parseAudioCommand(attachment, extraText, snapshot) {
     },
   ];
 
-  const response = await ai.models.generateContent({
-    model: MODEL,
+  const response = await generateWithFallback(ai, {
     contents: [{ role: "user", parts }],
     config: {
       systemInstruction: buildSystemInstruction(snapshot),

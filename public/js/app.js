@@ -38,6 +38,7 @@ const state = {
   treatments: [],
   withdrawals: [],
   sanitaryEvents: [],
+  customFormulas: [],
   agenda: null,
   finance: null,
   financeMonth: todayIso().slice(0, 7),
@@ -55,6 +56,7 @@ const state = {
   calcWeightVal: 0,
   historyFilters: { type: "", source: "", q: "" },
   applyRows: [],
+  customFormulaRows: [],
   applyEditTarget: null,
   lastUndoMovementId: null,
 };
@@ -439,6 +441,50 @@ const actions = {
       showToast(err.message || "Erro ao excluir evento.");
     }
   },
+
+  openCustomFormulaModal(id = null) {
+    const form = document.getElementById("customFormulaForm");
+    if (!form) return;
+    form.reset();
+    const cf = id ? state.customFormulas.find((f) => f.id === id) : null;
+    document.getElementById("cfId").value = cf?.id || "";
+    document.getElementById("cfName").value = cf?.name || "";
+    document.getElementById("cfDisease").value = cf?.disease || "";
+    document.getElementById("cfNote").value = cf?.note || "";
+    document.getElementById("cfModalTitle").textContent = cf ? "Editar Fórmula Personalizada" : "Nova Fórmula Personalizada";
+
+    if (cf && Array.isArray(cf.items) && cf.items.length > 0) {
+      state.customFormulaRows = cf.items.map((it) => {
+        const med = state.meds.find((m) => m.id === it.medicationId)
+          || state.meds.find((m) => m.name.toLowerCase() === (it.medicationName || "").toLowerCase());
+        return {
+          medicationId: med?.id || state.meds[0]?.id || "",
+          doseMl: Number(it.doseMl) > 0 ? Number(it.doseMl) : 10,
+        };
+      });
+    } else {
+      state.customFormulaRows = [
+        { medicationId: state.meds[0]?.id || "", doseMl: 10 },
+        { medicationId: state.meds[1]?.id || state.meds[0]?.id || "", doseMl: 10 },
+      ];
+    }
+
+    renderCustomFormulaItemRows();
+    updateCustomFormulaAlertsPreview();
+    openModal("customFormulaModal");
+  },
+
+  async deleteCustomFormula(id) {
+    const cf = state.customFormulas.find((f) => f.id === id);
+    if (!cf || !confirm(`Excluir a fórmula personalizada "${cf.name}"?`)) return;
+    try {
+      await api.deleteFormula(id);
+      await refreshAfterMutation(["formulas"]);
+      showToast(`Fórmula "${cf.name}" excluída.`);
+    } catch (err) {
+      showToast(err.message || "Erro ao excluir fórmula.");
+    }
+  },
 };
 
 function populatePaddockSelect(elId, includeEmpty = true) {
@@ -609,6 +655,75 @@ function updateRestockCostPreview() {
   el.textContent = price > 0 && vol > 0 ? `Novo custo médio do frasco: ${formatBrl(price / vol)} / ml` : "";
 }
 
+function renderCustomFormulaItemRows() {
+  const container = document.getElementById("cfItemsContainer");
+  if (!container) return;
+  const medOptions = state.meds
+    .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${formatMl(m.current)})</option>`)
+    .join("");
+
+  container.innerHTML = state.customFormulaRows
+    .map(
+      (row, idx) => `
+      <div class="apply-item-row" data-cf-idx="${idx}">
+        <select data-cf-field="medicationId">${medOptions}</select>
+        <input type="text" inputmode="decimal" data-cf-field="doseMl" value="${escapeHtml(String(row.doseMl))}" placeholder="mL">
+        <button type="button" class="btn-sm btn-danger" data-cf-remove="${idx}" ${state.customFormulaRows.length <= 1 ? "disabled" : ""}>✕</button>
+      </div>
+    `
+    )
+    .join("");
+
+  container.querySelectorAll(".apply-item-row").forEach((rowEl) => {
+    const idx = Number(rowEl.dataset.cfIdx);
+    const sel = rowEl.querySelector('select[data-cf-field="medicationId"]');
+    const inp = rowEl.querySelector('input[data-cf-field="doseMl"]');
+    sel.value = state.customFormulaRows[idx].medicationId;
+    sel.addEventListener("change", () => {
+      state.customFormulaRows[idx].medicationId = sel.value;
+      updateCustomFormulaAlertsPreview();
+    });
+    inp.addEventListener("input", () => {
+      state.customFormulaRows[idx].doseMl = parseNum(inp.value, 0);
+      updateCustomFormulaAlertsPreview();
+    });
+  });
+
+  container.querySelectorAll("button[data-cf-remove]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.cfRemove);
+      if (state.customFormulaRows.length > 1) {
+        state.customFormulaRows.splice(idx, 1);
+        renderCustomFormulaItemRows();
+        updateCustomFormulaAlertsPreview();
+      }
+    });
+  });
+}
+
+function updateCustomFormulaAlertsPreview() {
+  const box = document.getElementById("cfAlertsBox");
+  if (!box) return;
+  const medNames = state.customFormulaRows
+    .map((r) => state.meds.find((m) => m.id === r.medicationId)?.name)
+    .filter(Boolean);
+  const alerts = checkClinicalAlerts(medNames);
+  let totalCost = 0;
+  for (const r of state.customFormulaRows) {
+    const m = state.meds.find((x) => x.id === r.medicationId);
+    if (m && r.doseMl > 0) totalCost += r.doseMl * (m.costPerMl || 0);
+  }
+  const html = [];
+  if (totalCost > 0) {
+    html.push(`<div class="notice-bar" style="margin:6px 0;"><strong>Custo estimado do combo:</strong> ${formatBrl(totalCost)}</div>`);
+  }
+  for (const a of alerts) {
+    const cls = a.severity === "danger" ? "danger" : "warn";
+    html.push(`<div class="notice-bar ${cls}" style="margin:6px 0;"><strong>${escapeHtml(a.title)}:</strong> ${escapeHtml(a.message)}</div>`);
+  }
+  box.innerHTML = html.join("");
+}
+
 function renderCurrentAndStats() {
   renderMedicationsView(state, actions);
   renderHistoryView(state, actions);
@@ -685,6 +800,13 @@ async function refreshAfterMutation(scopes = ["meds", "agenda"]) {
       })
     );
   }
+  if (scopes.includes("formulas")) {
+    tasks.push(
+      api.getFormulas().then((d) => {
+        state.customFormulas = d.formulas || [];
+      })
+    );
+  }
   if (scopes.includes("agenda")) {
     tasks.push(
       api.getAgenda(7).then((d) => {
@@ -707,7 +829,7 @@ async function refreshAfterMutation(scopes = ["meds", "agenda"]) {
 async function loadAll() {
   try {
     setSyncStatus("syncing", "Sincronizando...");
-    await refreshAfterMutation(["meds", "movements", "herd", "treatments", "sanitary", "agenda", "finance"]);
+    await refreshAfterMutation(["meds", "movements", "herd", "treatments", "sanitary", "formulas", "agenda", "finance"]);
     setSyncStatus("synced", "Sincronizado");
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
@@ -874,6 +996,67 @@ function bindEvents() {
   document.getElementById("formulaSearch")?.addEventListener("input", (e) => {
     state.formulaSearch = e.target.value;
     renderFormulasView(state, actions);
+  });
+  document.getElementById("btnNewCustomFormula")?.addEventListener("click", () => actions.openCustomFormulaModal());
+  document.getElementById("btnApplyAdHocCombo")?.addEventListener("click", () => {
+    const rows = [
+      { medicationId: state.meds[0]?.id || "", doseMl: 10 },
+      { medicationId: state.meds[1]?.id || state.meds[0]?.id || "", doseMl: 10 },
+    ];
+    actions.openApplyModal(rows, { disease: "Combo personalizado" });
+  });
+  document.getElementById("btnAddCfItem")?.addEventListener("click", () => {
+    state.customFormulaRows.push({ medicationId: state.meds[0]?.id || "", doseMl: 10 });
+    renderCustomFormulaItemRows();
+    updateCustomFormulaAlertsPreview();
+  });
+
+  const saveCustomFormula = async (andApply) => {
+    const id = document.getElementById("cfId").value;
+    const name = document.getElementById("cfName").value.trim();
+    const disease = document.getElementById("cfDisease").value.trim();
+    const note = document.getElementById("cfNote").value.trim();
+    const items = state.customFormulaRows
+      .filter((r) => r.medicationId && r.doseMl > 0)
+      .map((r) => ({
+        medicationId: r.medicationId,
+        medicationName: state.meds.find((m) => m.id === r.medicationId)?.name || "",
+        doseMl: r.doseMl,
+      }));
+    if (!name) {
+      showToast("Informe o nome da fórmula personalizada.");
+      return;
+    }
+    if (items.length === 0) {
+      showToast("Adicione pelo menos um remédio com dose > 0 mL.");
+      return;
+    }
+    try {
+      setSyncStatus("syncing", "Salvando fórmula...");
+      if (id) await api.updateFormula(id, { name, disease, note, items });
+      else await api.createFormula({ name, disease, note, items });
+      closeModal("customFormulaModal");
+      await refreshAfterMutation(["formulas"]);
+      setSyncStatus("synced", "Sincronizado");
+      showToast(id ? `Fórmula "${name}" atualizada.` : `Fórmula "${name}" salva!`);
+      if (andApply) {
+        actions.openApplyModal(
+          items.map((i) => ({ medicationId: i.medicationId, doseMl: i.doseMl })),
+          { disease: disease || name, note }
+        );
+      }
+    } catch (err) {
+      setSyncStatus("offline", "Erro");
+      showToast(err.message || "Erro ao salvar fórmula personalizada.");
+    }
+  };
+
+  document.getElementById("customFormulaForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await saveCustomFormula(false);
+  });
+  document.getElementById("btnSaveAndApplyFormula")?.addEventListener("click", async () => {
+    await saveCustomFormula(true);
   });
 
   // Fechar modais

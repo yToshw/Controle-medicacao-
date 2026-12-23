@@ -1,6 +1,7 @@
 import {
   BULAS,
   calculateDoseForWeight,
+  checkClinicalAlerts,
   ESTRATEGIAS,
   findBulaForMed,
   FORMULAS,
@@ -112,10 +113,102 @@ export function renderBulasView(state) {
 }
 
 export function renderFormulasView(state, actions) {
+  const customEl = document.getElementById("customFormulaList");
   const listEl = document.getElementById("formulaList");
   if (!listEl) return;
   const q = (state.formulaSearch || "").toLowerCase();
 
+  // 1. Fórmulas Personalizadas salvas pelo usuário
+  if (customEl) {
+    const customList = (state.customFormulas || []).filter((cf) => {
+      if (!q) return true;
+      const hay = `${cf.name} ${cf.disease || ""} ${cf.note || ""} ${(cf.items || []).map((i) => i.medicationName).join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (customList.length === 0) {
+      customEl.innerHTML = (state.customFormulas || []).length === 0
+        ? `<div class="empty-state" style="padding:16px;">Nenhuma fórmula personalizada criada ainda. Clique em <strong>+ Fórmula Personalizada</strong> para montar seu combo e descontar tudo do estoque de uma vez.</div>`
+        : `<div class="empty-state" style="padding:16px;">Nenhuma fórmula personalizada encontrada para essa busca.</div>`;
+    } else {
+      customEl.innerHTML = customList
+        .map((cf) => {
+          const medNames = (cf.items || []).map((i) => i.medicationName).filter(Boolean);
+          const alerts = checkClinicalAlerts(medNames);
+          const itemsHtml = (cf.items || [])
+            .map((it) => {
+              const med = (state.meds || []).find((m) => m.id === it.medicationId)
+                || (state.meds || []).find((m) => m.name.toLowerCase() === (it.medicationName || "").toLowerCase());
+              const st = med ? getStatus(med.current, med.capacity, med.minStockMl) : "warn";
+              const pill = med
+                ? `<span class="stock-inline pct-${st}">Estoque: ${formatMl(med.current)}</span>`
+                : `<span class="stock-inline pct-low">Fora do estoque</span>`;
+              return `<li><strong>${escapeHtml(med?.name || it.medicationName)}</strong>: ${formatMl(it.doseMl)} ${pill}</li>`;
+            })
+            .join("");
+
+          const alertsHtml = alerts
+            .map((a) => `<div class="alert-inline"><strong>${escapeHtml(a.title)}:</strong> ${escapeHtml(a.message)}</div>`)
+            .join("");
+
+          return `
+            <div class="acc-card open">
+              <button type="button" class="acc-header" onclick="this.parentElement.classList.toggle('open')">
+                <span class="acc-title-wrap">
+                  <span class="acc-title">${escapeHtml(cf.name)}</span>
+                  <span class="acc-sub">${escapeHtml(cf.disease || "Fórmula personalizada")}${cf.note ? ` · ${escapeHtml(cf.note)}` : ""}</span>
+                </span>
+                <span class="acc-right">
+                  <span class="badge info">${(cf.items || []).length} remédio(s)</span>
+                  <span class="acc-chevron">&#9662;</span>
+                </span>
+              </button>
+              <div class="acc-body">
+                <div class="combo-block" style="margin-top:0;">
+                  <div class="combo-block-title">
+                    <span>Composição do Combo</span>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                      <button type="button" class="btn-sm btn-primary" data-apply-custom="${escapeHtml(cf.id)}">Aplicar e Descontar</button>
+                      <button type="button" class="btn-sm" data-edit-custom="${escapeHtml(cf.id)}">Editar</button>
+                      <button type="button" class="btn-sm btn-danger" data-del-custom="${escapeHtml(cf.id)}">Excluir</button>
+                    </div>
+                  </div>
+                  <ul>${itemsHtml}</ul>
+                  ${alertsHtml}
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      customEl.querySelectorAll("button[data-apply-custom]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const cf = (state.customFormulas || []).find((x) => x.id === btn.dataset.applyCustom);
+          if (!cf) return;
+          const items = (cf.items || []).map((it) => {
+            const med = (state.meds || []).find((m) => m.id === it.medicationId)
+              || (state.meds || []).find((m) => m.name.toLowerCase() === (it.medicationName || "").toLowerCase());
+            return {
+              medicationId: med?.id || it.medicationId || state.meds?.[0]?.id || "",
+              doseMl: Number(it.doseMl) || 10,
+            };
+          });
+          actions.openApplyModal(items, { disease: cf.disease || cf.name, note: cf.note || "" });
+        });
+      });
+
+      customEl.querySelectorAll("button[data-edit-custom]").forEach((btn) => {
+        btn.addEventListener("click", () => actions.openCustomFormulaModal(btn.dataset.editCustom));
+      });
+
+      customEl.querySelectorAll("button[data-del-custom]").forEach((btn) => {
+        btn.addEventListener("click", () => actions.deleteCustomFormula(btn.dataset.delCustom));
+      });
+    }
+  }
+
+  // 2. Fórmulas / Protocolos padrão
   const filtered = FORMULAS.filter((f) => {
     if (!q) return true;
     const combosText = f.combos.map((c) => `${c.name} ${c.alert || ""} ${c.items.map((i) => `${i.label} ${i.text}`).join(" ")}`).join(" ");
@@ -123,7 +216,7 @@ export function renderFormulasView(state, actions) {
   });
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty-state">Nenhuma fórmula encontrada para essa busca.</div>`;
+    listEl.innerHTML = `<div class="empty-state">Nenhuma fórmula padrão encontrada para essa busca.</div>`;
     return;
   }
 

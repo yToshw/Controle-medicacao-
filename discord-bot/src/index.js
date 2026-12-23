@@ -11,6 +11,7 @@ import { startDailyScheduler } from "./scheduler.js";
 
 const BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
 const CHANNEL_ID = (process.env.DISCORD_CHANNEL_ID || "").trim();
+const AGENDA_CHANNEL_ID = (process.env.DISCORD_AGENDA_CHANNEL_ID || "").trim() || CHANNEL_ID;
 const ALLOWED_USER_IDS = new Set(
   (process.env.DISCORD_ALLOWED_USER_IDS || "")
     .split(",")
@@ -32,12 +33,12 @@ const client = new Client({
   partials: [Partials.Channel],
 });
 
-client.once("ready", () => {
+client.once("clientReady", () => {
   console.log(`[bot] Online como ${client.user.tag} | Canal exclusivo: ${CHANNEL_ID}`);
   if (ALLOWED_USER_IDS.size === 0) {
     console.warn("[bot] ATENÇÃO: DISCORD_ALLOWED_USER_IDS está vazio! Defina seu ID de usuário no .env para maior segurança.");
   }
-  startDailyScheduler(client, CHANNEL_ID);
+  startDailyScheduler(client, AGENDA_CHANNEL_ID);
 });
 
 client.on("messageCreate", async (message) => {
@@ -77,15 +78,28 @@ client.on("messageCreate", async (message) => {
 
     if (!audioAttachment && !content) return;
 
+    console.log(`[bot] Recebido de ${message.author.username} (${audioAttachment ? "áudio" : "texto"}): ${content.slice(0, 80)}`);
     await message.channel.sendTyping();
-    const snapshot = await getCatalogSnapshot();
+    const typingTimer = setInterval(() => {
+      message.channel.sendTyping().catch(() => {});
+    }, 7000);
 
-    if (audioAttachment) {
-      const parsed = await parseAudioCommand(audioAttachment, content, snapshot);
-      await handleParsedIntent(message, parsed, "discord_audio");
-    } else {
-      const parsed = await parseTextCommand(content, snapshot);
-      await handleParsedIntent(message, parsed, "discord_text");
+    try {
+      const t0 = Date.now();
+      const snapshot = await getCatalogSnapshot();
+      console.log(`[bot] Snapshot carregado em ${Date.now() - t0}ms (${snapshot.meds.length} meds)`);
+
+      if (audioAttachment) {
+        const parsed = await parseAudioCommand(audioAttachment, content, snapshot);
+        console.log(`[bot] Intent áudio: ${parsed.intent}`);
+        await handleParsedIntent(message, parsed, "discord_audio");
+      } else {
+        const parsed = await parseTextCommand(content, snapshot);
+        console.log(`[bot] Intent texto: ${parsed.intent}`);
+        await handleParsedIntent(message, parsed, "discord_text");
+      }
+    } finally {
+      clearInterval(typingTimer);
     }
   } catch (err) {
     console.error("[bot] Erro ao processar mensagem:", err);

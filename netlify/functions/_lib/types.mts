@@ -139,6 +139,24 @@ export interface SanitaryEventRecord {
   note: string;
 }
 
+export interface CustomFormulaItem {
+  medicationId: string;
+  medicationName: string;
+  doseMl: number;
+  via?: string;
+  durationDays?: number;
+}
+
+export interface CustomFormulaRecord {
+  id: string;
+  name: string;
+  disease: string;
+  items: CustomFormulaItem[];
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FarmDatabase {
   schemaVersion: number;
   updatedAt: number;
@@ -152,6 +170,7 @@ export interface FarmDatabase {
   treatmentDoses: TreatmentDoseRecord[];
   movements: MovementRecord[];
   sanitaryEvents: SanitaryEventRecord[];
+  customFormulas: CustomFormulaRecord[];
 }
 
 export interface ApplyMedInputItem {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Context } from "@netlify/functions";
 import agendaHandler from "../netlify/functions/agenda.mts";
 import authHandler from "../netlify/functions/auth.mts";
+import formulasHandler from "../netlify/functions/formulas.mts";
 import herdHandler from "../netlify/functions/herd.mts";
 import medsActionsHandler from "../netlify/functions/meds-actions.mts";
 import medsHandler from "../netlify/functions/meds.mts";
@@ -346,5 +347,83 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     const finWaRes = await reportsHandler(makeReq("/api/reports/finance?format=whatsapp", { headers: authHeader }), makeCtx());
     assert.equal(finWaRes.status, 200);
     assert.match(await finWaRes.text(), /Fazenda|Estoque|Reposi|Resumo/i);
+  });
+
+  it("cria, edita, aplica e exclui fórmula personalizada descontando todos os remédios do estoque", async () => {
+    const authHeader = { Authorization: "Bearer bot-secret-token-123" };
+
+    const medsBefore = (await (await medsHandler(makeReq("/api/meds", { headers: authHeader }), makeCtx())).json()).meds;
+    const flox = medsBefore.find((m: { name: string }) => /floxiclin/i.test(m.name));
+    const hep = medsBefore.find((m: { name: string }) => /hepavet/i.test(m.name));
+    assert.ok(flox && hep);
+
+    const createRes = await formulasHandler(
+      makeReq("/api/formulas", {
+        method: "POST",
+        headers: authHeader,
+        body: {
+          name: "Combo Teste Fazenda",
+          disease: "Diarreia",
+          items: [
+            { medicationId: flox.id, doseMl: 10 },
+            { medicationId: hep.id, doseMl: 5 },
+          ],
+          note: "Aplicar em lados opostos",
+        },
+      }),
+      makeCtx()
+    );
+    assert.equal(createRes.status, 201);
+    const { formula } = await createRes.json();
+    assert.equal(formula.items.length, 2);
+
+    const listData = await (await formulasHandler(makeReq("/api/formulas", { headers: authHeader }), makeCtx())).json();
+    assert.equal(listData.formulas.length, 1);
+
+    // Atualiza dose de um item
+    const patchRes = await formulasHandler(
+      makeReq(`/api/formulas/${formula.id}`, {
+        method: "PATCH",
+        headers: authHeader,
+        body: {
+          items: [
+            { medicationId: flox.id, doseMl: 12 },
+            { medicationId: hep.id, doseMl: 5 },
+          ],
+        },
+      }),
+      makeCtx({ id: formula.id })
+    );
+    assert.equal(patchRes.status, 200);
+    const updatedFormula = (await patchRes.json()).formula;
+
+    // Aplica todos os itens da fórmula personalizada e confirma desconto no estoque
+    const applyRes = await medsActionsHandler(
+      makeReq("/api/meds/apply", {
+        method: "POST",
+        headers: authHeader,
+        body: {
+          items: updatedFormula.items.map((it: { medicationId: string; doseMl: number }) => ({
+            medicationId: it.medicationId,
+            doseMl: it.doseMl,
+          })),
+          disease: updatedFormula.disease,
+        },
+      }),
+      makeCtx()
+    );
+    assert.equal(applyRes.status, 201);
+
+    const medsAfter = (await (await medsHandler(makeReq("/api/meds", { headers: authHeader }), makeCtx())).json()).meds;
+    const floxAfter = medsAfter.find((m: { id: string }) => m.id === flox.id);
+    const hepAfter = medsAfter.find((m: { id: string }) => m.id === hep.id);
+    assert.equal(floxAfter.current, Math.max(0, flox.current - 12));
+    assert.equal(hepAfter.current, Math.max(0, hep.current - 5));
+
+    const delRes = await formulasHandler(
+      makeReq(`/api/formulas/${formula.id}`, { method: "DELETE", headers: authHeader }),
+      makeCtx({ id: formula.id })
+    );
+    assert.equal(delRes.status, 200);
   });
 });
