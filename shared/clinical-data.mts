@@ -105,7 +105,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "dexa",
-    match: ["dexa"],
+    match: ["dexa", "dexametasona", "corticoide"],
     name: "Dexa Calbos",
     category: "Anti-inflamatório e Analgésico",
     dose: "2,5 a 10 mL / animal",
@@ -125,7 +125,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "tormicina_la",
-    match: ["tormicina la"],
+    match: ["tormicina la", "oxitetraciclina la", "oxitetra la"],
     name: "Tormicina LA",
     category: "Antibióticos",
     dose: "1 mL / 10 kg",
@@ -161,7 +161,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "terramicina",
-    match: ["terramicina"],
+    match: ["terramicina", "oxitetraciclina", "oxitetra"],
     name: "Terramicina (LA 20% / Comum 5%)",
     category: "Antibióticos",
     dose: "LA: 1 mL/10 kg · Comum: 0,6–1 mL/10 kg",
@@ -179,7 +179,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "floxiclin",
-    match: ["floxiclin"],
+    match: ["floxiclin", "enroflox", "enro"],
     name: "Floxiclin (Enrofloxacino 10%)",
     category: "Antibióticos",
     dose: "1 mL / 40 kg",
@@ -197,7 +197,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "tribissen",
-    match: ["tribiss"],
+    match: ["tribiss", "sulfa", "sulfadiazina", "trimetoprim"],
     name: "Tribissen (Tribissem)",
     category: "Antibióticos",
     dose: "1 mL / 30 kg",
@@ -215,7 +215,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "corta_curso",
-    match: ["corta curso"],
+    match: ["corta curso", "doxiciclina"],
     name: "Corta Curso",
     category: "Antibióticos",
     dose: "1 mL / 10 kg",
@@ -233,7 +233,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "landic",
-    match: ["landic", "landilic"],
+    match: ["landic", "landilic", "gentamicina"],
     name: "Landic (Landilic)",
     category: "Antibióticos",
     dose: "1 mL/20 kg (antiga) ou 5,5 mL/50 kg (nova)",
@@ -252,7 +252,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "pirosan",
-    match: ["pirosan"],
+    match: ["pirosan", "diminazeno", "diaceturato"],
     name: "Pirosan",
     category: "Hemoparasiticidas (TPB)",
     dose: "1 mL / 20 kg (5 mL / 100 kg)",
@@ -270,7 +270,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "izoot",
-    match: ["izoot"],
+    match: ["izoot", "imidocarb"],
     name: "Izoot B12",
     category: "Hemoparasiticidas (TPB)",
     dose: "1 mL/100 kg (Babesia) · 2,5 mL/100 kg (mista)",
@@ -306,7 +306,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "liverton",
-    match: ["liverton"],
+    match: ["liverton", "antitoxico", "metionina"],
     name: "LiverTon",
     category: "Antitóxico e Tônicos",
     dose: "Bezerros: 5–25 mL · Adultos: 20–50 mL",
@@ -340,7 +340,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "catol",
-    match: ["catol"],
+    match: ["catol", "butafosfan"],
     name: "Catol+ (Catol)",
     category: "Antitóxico e Tônicos",
     dose: "Bezerros: 5–12 mL · Adultos: 5–25 mL",
@@ -357,7 +357,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "perical",
-    match: ["perical"],
+    match: ["perical", "calcio"],
     name: "Perical B12",
     category: "Antitóxico e Tônicos",
     dose: "Adultos: 20–50 mL/dia (ou 100–250 mL bula)",
@@ -374,7 +374,7 @@ export const BULAS: BulaItem[] = [
   },
   {
     key: "ferrodex",
-    match: ["ferrodex"],
+    match: ["ferrodex", "ferro dextrano"],
     name: "Ferrodex",
     category: "Antitóxico e Tônicos",
     dose: "Bezerros em dieta láctea: 4 mL",

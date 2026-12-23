@@ -2,7 +2,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 const FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
-const MODEL_TIMEOUT_MS = 22000;
+const MODEL_TIMEOUT_MS = 12000;
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -123,6 +123,14 @@ function buildSystemInstruction(snapshot) {
     "Mapeie nomes aproximados de remédios, lotes e piquetes para os nomes exatos cadastrados abaixo sempre que possível.",
     "",
     `Medicações cadastradas: ${medNames || "(nenhuma carregada)"}`,
+    "Sinônimos de princípios ativos -> nome exato do frasco no estoque:",
+    "- Enrofloxacina / Enrofloxacino / Enro -> Floxiclin",
+    "- Dipirona -> Analget (Dipirona 50%)",
+    "- Dexametasona / Corticoide -> Dexa (Calbos)",
+    "- Oxitetraciclina LA -> Tormicina LA (ou Terramicina)",
+    "- Sulfa / Sulfadiazina -> Tribissem",
+    "- Diminazeno -> Pirosan | Imidocarb -> Izoot B12 (ou Imizol)",
+    "- Cálcio -> Perical B12 | Butafosfan -> Catol | Antitóxico -> LiverTon",
     `Animais cadastrados: ${animalList || "(nenhum)"}`,
     `Lotes cadastrados: ${lotList || "(nenhum)"}`,
     `Piquetes cadastrados: ${paddockList || "(nenhum)"}`,

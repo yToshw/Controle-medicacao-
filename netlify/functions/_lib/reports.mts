@@ -43,13 +43,25 @@ export function findMedByIdOrName(
       .sort((a, b) => b.current - a.current);
     if (partial.length > 0) return partial[0];
 
-    // Match pela chave da bula (ex: "dipirona" -> "Analget (Dipirona 50%)")
+    // Match pela chave da bula (ex: "dipirona" -> "Analget (Dipirona 50%)", "enrofloxaxina" -> "Floxiclin")
     const bula = findBulaForMed(name);
     if (bula) {
       const byBula = activeMeds
         .filter((m) => m.bulaKey === bula.key || findBulaForMed(m.name)?.key === bula.key)
         .sort((a, b) => b.current - a.current);
       if (byBula.length > 0) return byBula[0];
+    }
+
+    // Match aproximado por prefixo/similaridade para pequenos erros de digitação ou áudio
+    const qPrefix = q.slice(0, 6);
+    if (qPrefix.length >= 4) {
+      const fuzzy = activeMeds
+        .filter((m) => {
+          const mn = normalizeText(m.name);
+          return mn.startsWith(qPrefix) || q.startsWith(mn.slice(0, Math.min(6, mn.length)));
+        })
+        .sort((a, b) => b.current - a.current);
+      if (fuzzy.length > 0) return fuzzy[0];
     }
   }
   return undefined;

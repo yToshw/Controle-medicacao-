@@ -425,5 +425,21 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
       makeCtx({ id: formula.id })
     );
     assert.equal(delRes.status, 200);
+
+    // Resolve sinônimo/typo de princípio ativo (ex: "enrofloxaxina" -> Floxiclin)
+    const synRes = await medsActionsHandler(
+      makeReq("/api/meds/apply", {
+        method: "POST",
+        headers: authHeader,
+        body: {
+          items: [{ medicationName: "enrofloxaxina", doseMl: 15 }],
+          disease: "Teste sinônimo",
+        },
+      }),
+      makeCtx()
+    );
+    assert.equal(synRes.status, 201);
+    const synData = await synRes.json();
+    assert.match(synData.movements[0].medicationName, /Floxiclin/i);
   });
 });

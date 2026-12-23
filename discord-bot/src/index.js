@@ -54,6 +54,10 @@ client.on("messageCreate", async (message) => {
 
   try {
     // Atalhos diretos sem custo de IA
+    if (!audioAttachment && (lower === "!ajuda" || lower === "!help")) {
+      await handleParsedIntent(message, { intent: "unknown", transcript: content, summary: "Ajuda" }, "discord_text");
+      return;
+    }
     if (!audioAttachment && (lower === "!agenda" || lower === "!hoje")) {
       await message.channel.sendTyping();
       const agenda = await farmApi.getAgenda(7);
