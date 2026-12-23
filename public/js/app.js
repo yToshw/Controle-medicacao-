@@ -414,6 +414,19 @@ const actions = {
     }
   },
 
+  async linkTreatmentAnimal(treatmentId, animalId) {
+    try {
+      setSyncStatus("syncing", "Vinculando animal...");
+      await api.updateTreatment(treatmentId, { animalId });
+      await refreshAfterMutation(["treatments", "movements", "herd", "agenda"]);
+      setSyncStatus("synced", "Sincronizado");
+      showToast("Animal vinculado e carência transferida!");
+    } catch (err) {
+      setSyncStatus("offline", "Erro");
+      showToast(err.message || "Erro ao vincular animal.");
+    }
+  },
+
   openSanitaryModal() {
     document.getElementById("sanitaryForm").reset();
     populateLotSelect("sanitaryLot");
@@ -600,7 +613,7 @@ function updateApplyAlertsPreview() {
     htmlParts.push(`<div class="notice-bar" style="margin:6px 0;"><strong>Custo estimado:</strong> ${formatBrl(totalCost)}</div>`);
   }
   for (const a of alerts) {
-    const cls = a.severity === "danger" ? "danger" : "warn";
+    const cls = a.severity === "critical" || a.severity === "danger" ? "danger" : "warn";
     htmlParts.push(`<div class="notice-bar ${cls}" style="margin:6px 0;"><strong>${escapeHtml(a.title)}:</strong> ${escapeHtml(a.message)}</div>`);
   }
   box.innerHTML = htmlParts.join("");
@@ -718,7 +731,7 @@ function updateCustomFormulaAlertsPreview() {
     html.push(`<div class="notice-bar" style="margin:6px 0;"><strong>Custo estimado do combo:</strong> ${formatBrl(totalCost)}</div>`);
   }
   for (const a of alerts) {
-    const cls = a.severity === "danger" ? "danger" : "warn";
+    const cls = a.severity === "critical" || a.severity === "danger" ? "danger" : "warn";
     html.push(`<div class="notice-bar ${cls}" style="margin:6px 0;"><strong>${escapeHtml(a.title)}:</strong> ${escapeHtml(a.message)}</div>`);
   }
   box.innerHTML = html.join("");

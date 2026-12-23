@@ -10,6 +10,7 @@ import { farmApi } from "./apiClient.js";
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const pendingActions = new Map();
 const undoRecords = new Map();
+let lastTreatmentId = null;
 
 function cleanupMaps() {
   const now = Date.now();
@@ -175,11 +176,11 @@ export async function handleParsedIntent(message, parsed, source) {
     lines.push(`**Carência:** ${res.carencia}`);
     if (res.alerta) lines.push(`⚠️ **Atenção:** ${res.alerta}`);
     for (const a of res.alerts || []) {
-      lines.push(`${a.severity === "danger" ? "🚫" : "⚠️"} **${a.title}:** ${a.message}`);
+      lines.push(`${a.severity === "critical" || a.severity === "danger" ? "🚫" : "⚠️"} **${a.title}:** ${a.message}`);
     }
     const embed = new EmbedBuilder()
       .setTitle(`Bula / Dose: ${res.med}`)
-      .setColor(res.alerts?.some((a) => a.severity === "danger") ? 0xdc2626 : 0x0284c7)
+      .setColor(res.alerts?.some((a) => a.severity === "critical" || a.severity === "danger") ? 0xdc2626 : 0x0284c7)
       .setDescription(transcriptField + lines.join("\n"));
     await message.reply({ embeds: [embed] });
     return;
@@ -224,8 +225,63 @@ export async function handleParsedIntent(message, parsed, source) {
     return;
   }
 
+  // Se o usuário mandou só o animal/lote/doença sem citar doses, vincula ao último tratamento
+  let effectiveIntent = intent;
+  if (
+    effectiveIntent === "apply_meds" &&
+    (!Array.isArray(parsed.items) || parsed.items.filter((i) => i.medicationName && i.doseMl > 0).length === 0) &&
+    (parsed.animalTag || parsed.lotName || parsed.disease)
+  ) {
+    effectiveIntent = "update_last_treatment";
+  }
+
+  if (effectiveIntent === "update_last_treatment") {
+    if (!parsed.animalTag && !parsed.lotName && !parsed.disease) {
+      await message.reply("Informe qual animal, lote ou doença deseja vincular ao último tratamento.");
+      return;
+    }
+    let targetTreatmentId = lastTreatmentId;
+    let targetSummary = "";
+    if (!targetTreatmentId) {
+      const trData = await farmApi.getTreatments();
+      const latest = (trData.treatments || [])[0];
+      if (latest) {
+        targetTreatmentId = latest.id;
+        targetSummary = `${latest.disease} (${(latest.doses || []).map((d) => d.medicationName).filter((v, i, a) => a.indexOf(v) === i).join(", ")})`;
+      }
+    }
+    if (!targetTreatmentId) {
+      await message.reply("Não encontrei nenhum tratamento recente para vincular.");
+      return;
+    }
+
+    const res = await farmApi.updateTreatment(targetTreatmentId, {
+      animalTag: parsed.animalTag || undefined,
+      lotName: parsed.lotName || undefined,
+      disease: parsed.disease || undefined,
+    });
+    const tr = res.treatment || {};
+    const lines = [
+      `Tratamento atualizado${targetSummary ? `: **${targetSummary}**` : ""}.`,
+    ];
+    if (parsed.animalTag) lines.push(`**Animal vinculado:** ${parsed.animalTag}`);
+    if (parsed.lotName) lines.push(`**Lote vinculado:** ${parsed.lotName}`);
+    if (parsed.disease) lines.push(`**Doença / Motivo:** ${parsed.disease}`);
+    if (tr.slaughterWithdrawalUntil) lines.push(`**Carência abate transferida até:** ${fmtDateBr(tr.slaughterWithdrawalUntil)}`);
+    if (tr.milkWithdrawalUntil) lines.push(`**Carência leite transferida até:** ${fmtDateBr(tr.milkWithdrawalUntil)}`);
+    lines.push("Histórico de movimentações e ficha clínica atualizados automaticamente.");
+
+    const embed = new EmbedBuilder()
+      .setTitle("Tratamento e Carência Vinculados")
+      .setColor(0x16a34a)
+      .setDescription(transcriptField + lines.join("\n"))
+      .setTimestamp();
+    await message.reply({ embeds: [embed] });
+    return;
+  }
+
   // ===== Mutações (preview com Confirmar / Cancelar) =====
-  if (!["apply_meds", "restock_med", "record_weighing", "move_paddock"].includes(intent)) {
+  if (!["apply_meds", "restock_med", "record_weighing", "move_paddock"].includes(effectiveIntent)) {
     const embed = new EmbedBuilder()
       .setTitle("Não entendi o comando")
       .setColor(0x64748b)
@@ -387,12 +443,16 @@ export async function handleButtonInteraction(interaction, allowedUserIds) {
         note: parsed.transcript || "",
       });
       movementIds = (res.movements || []).map((m) => m.id);
+      if (res.treatment?.id) lastTreatmentId = res.treatment.id;
       resultLines.push(
         "**Baixas realizadas:**\n" +
           (res.movements || [])
             .map((m) => `• **${m.medicationName}**: ${fmtMl(m.deltaMl)} (saldo: ${fmtMl(m.balanceAfterMl)})`)
             .join("\n")
       );
+      if (res.animal) {
+        resultLines.push(`**Animal:** ${res.animal.tagCode}${res.animal.name ? ` (${res.animal.name})` : ""}`);
+      }
       if (res.totalCostBrl > 0) resultLines.push(`**Custo estimado:** ${fmtBrl(res.totalCostBrl)}`);
       if (res.treatment?.slaughterWithdrawalUntil) {
         resultLines.push(`**Carência abate até:** ${fmtDateBr(res.treatment.slaughterWithdrawalUntil)}`);
@@ -403,7 +463,7 @@ export async function handleButtonInteraction(interaction, allowedUserIds) {
       const pendingDoses = (res.doses || []).filter((d) => d.status === "pending").length;
       if (pendingDoses > 0) resultLines.push(`**Próximas doses agendadas:** ${pendingDoses}`);
       for (const a of res.alerts || []) {
-        resultLines.push(`${a.severity === "danger" ? "🚫" : "⚠️"} **${a.title}:** ${a.message}`);
+        resultLines.push(`${a.severity === "critical" || a.severity === "danger" ? "🚫" : "⚠️"} **${a.title}:** ${a.message}`);
       }
     } else if (parsed.intent === "restock_med") {
       const res = await farmApi.restockMed({

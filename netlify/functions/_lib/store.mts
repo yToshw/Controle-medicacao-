@@ -1640,12 +1640,87 @@ export async function updateTreatment(context: Context | undefined, id: string, 
   const handle = await loadFarmDatabase(context);
   const tr = handle.db.treatments.find((t) => t.id === id);
   if (!tr) return null;
+
   if (patch.status && ["active", "completed", "cancelled"].includes(String(patch.status))) {
     tr.status = patch.status as TreatmentRecord["status"];
   }
   if (patch.note !== undefined) tr.note = String(patch.note ?? "").trim();
-  await persistTreatment(handle, tr);
-  await commitIfBlobs(handle);
+  if (patch.disease !== undefined && String(patch.disease).trim()) {
+    tr.disease = String(patch.disease).trim();
+  }
+
+  let linkedAnimal: AnimalRecord | undefined;
+  let linkedLot: LotRecord | undefined;
+  let targetChanged = false;
+
+  if (patch.animalId !== undefined || patch.animalTag !== undefined) {
+    if (patch.animalId === null && !patch.animalTag) {
+      tr.animalId = null;
+      targetChanged = true;
+    } else {
+      linkedAnimal = findAnimalByIdOrTag(
+        handle.db.animals,
+        patch.animalId ? String(patch.animalId) : null,
+        patch.animalTag ? String(patch.animalTag) : null
+      );
+      if (!linkedAnimal) {
+        throw new Error(`Animal não encontrado: ${String(patch.animalTag || patch.animalId || "")}`);
+      }
+      tr.animalId = linkedAnimal.id;
+      if (!patch.lotId && !patch.lotName && linkedAnimal.lotId) {
+        tr.lotId = linkedAnimal.lotId;
+      }
+      targetChanged = true;
+    }
+  }
+
+  if (patch.lotId !== undefined || patch.lotName !== undefined) {
+    if (patch.lotId === null && !patch.lotName) {
+      tr.lotId = null;
+      targetChanged = true;
+    } else {
+      linkedLot = findLotByIdOrName(
+        handle.db.lots,
+        patch.lotId ? String(patch.lotId) : null,
+        patch.lotName ? String(patch.lotName) : null
+      );
+      if (!linkedLot) {
+        throw new Error(`Lote não encontrado: ${String(patch.lotName || patch.lotId || "")}`);
+      }
+      tr.lotId = linkedLot.id;
+      targetChanged = true;
+    }
+  }
+
+  if (targetChanged || (patch.disease !== undefined && String(patch.disease).trim())) {
+    const padId = linkedAnimal?.paddockId ?? linkedLot?.paddockId ?? null;
+    for (const mv of handle.db.movements) {
+      if (mv.treatmentId !== tr.id) continue;
+      if (targetChanged) {
+        mv.animalId = tr.animalId;
+        mv.lotId = tr.lotId;
+        if (padId) mv.paddockId = padId;
+      }
+      if (patch.disease !== undefined && String(patch.disease).trim()) {
+        mv.diseaseReason = tr.disease;
+      }
+    }
+  }
+
+  if (handle.backend === "postgres" && handle.pgPool) {
+    await handle.pgPool.query(
+      `UPDATE treatments SET animal_id=$1, lot_id=$2, disease=$3, status=$4, note=$5 WHERE id=$6`,
+      [tr.animalId, tr.lotId, tr.disease, tr.status, tr.note, tr.id]
+    );
+    if (targetChanged || (patch.disease !== undefined && String(patch.disease).trim())) {
+      await handle.pgPool.query(
+        `UPDATE movements SET animal_id=$1, lot_id=$2, disease_reason=$3 WHERE treatment_id=$4`,
+        [tr.animalId, tr.lotId, tr.disease, tr.id]
+      );
+    }
+  } else {
+    await commitIfBlobs(handle);
+  }
   return tr;
 }
 

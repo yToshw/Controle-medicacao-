@@ -56,6 +56,7 @@ const RESPONSE_SCHEMA = {
       type: Type.STRING,
       enum: [
         "apply_meds",
+        "update_last_treatment",
         "restock_med",
         "record_weighing",
         "move_paddock",
@@ -67,7 +68,7 @@ const RESPONSE_SCHEMA = {
         "unknown",
       ],
       description:
-        "Uma das ações: apply_meds, restock_med, record_weighing, move_paddock, query_stock, query_dose, query_withdrawals, query_agenda, query_finance, unknown",
+        "Uma das ações: apply_meds, update_last_treatment, restock_med, record_weighing, move_paddock, query_stock, query_dose, query_withdrawals, query_agenda, query_finance, unknown",
     },
     transcript: {
       type: Type.STRING,
@@ -136,7 +137,8 @@ function buildSystemInstruction(snapshot) {
     `Piquetes cadastrados: ${paddockList || "(nenhum)"}`,
     "",
     "Regras de classificação:",
-    "- Aplicação / baixa de remédio -> intent: 'apply_meds' (preencha items[], animalTag/lotName/paddockName, disease, durationDays se informado).",
+    "- Aplicação / baixa de remédio COM medicamentos e doses em mL -> intent: 'apply_meds' (preencha items[], animalTag/lotName/paddockName, disease, durationDays se informado).",
+    "- Complemento ou correção do último tratamento/aplicação SEM citar novas doses em mL (ex: 'foi aplicado no Gerson', 'era na Vermelhona', 'vincular ao brinco 520528', 'a doença era pneumonia') -> intent: 'update_last_treatment' (preencha animalTag, lotName e/ou disease).",
     "- Compra / reposição de frasco -> intent: 'restock_med' (preencha medicationName, addMl, bottleVolumeMl, bottlePriceBrl, lotNumber, expiresAt).",
     "- Pesagem de animal ou lote -> intent: 'record_weighing' (preencha animalTag ou lotName, weightKg).",
     "- Troca de piquete -> intent: 'move_paddock' (preencha lotName ou animalTag, paddockName).",

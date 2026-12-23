@@ -27,6 +27,9 @@ async function apiRequest(path, options = {}) {
 export const farmApi = {
   getMeds: () => apiRequest("/api/meds"),
   getHerd: () => apiRequest("/api/animals"),
+  getTreatments: () => apiRequest("/api/treatments"),
+  updateTreatment: (id, payload) =>
+    apiRequest(`/api/treatments/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) }),
   getAgenda: (days = 7) => apiRequest(`/api/agenda?days=${days}`),
   getWithdrawals: () => apiRequest("/api/withdrawals"),
   getFinance: (month = "") => apiRequest(`/api/reports/finance${month ? `?month=${encodeURIComponent(month)}` : ""}`),

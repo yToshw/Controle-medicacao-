@@ -440,5 +440,31 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     assert.equal(synRes.status, 201);
     const synData = await synRes.json();
     assert.match(synData.movements[0].medicationName, /Floxiclin/i);
+
+    // Vincula tratamento posterior a um animal (ex: "foi aplicado no Gerson") e transfere carência + movimentações
+    const gersonRes = await herdHandler(
+      makeReq("/api/animals", {
+        method: "POST",
+        headers: authHeader,
+        body: { tagCode: "520528", name: "Gerson", category: "Boi", sex: "M" },
+      }),
+      makeCtx()
+    );
+    const { animal: gerson } = await gersonRes.json();
+
+    const linkRes = await treatmentsHandler(
+      makeReq(`/api/treatments/${synData.treatment.id}`, {
+        method: "PATCH",
+        headers: authHeader,
+        body: { animalTag: "Gerson" },
+      }),
+      makeCtx({ id: synData.treatment.id })
+    );
+    assert.equal(linkRes.status, 200);
+    const linkData = await linkRes.json();
+    assert.equal(linkData.treatment.animalId, gerson.id);
+
+    const wdAfterLink = await (await treatmentsHandler(makeReq("/api/withdrawals", { headers: authHeader }), makeCtx())).json();
+    assert.ok(wdAfterLink.withdrawals.some((w: { animalId: string; animalLabel: string }) => w.animalId === gerson.id && /Gerson/i.test(w.animalLabel)));
   });
 });

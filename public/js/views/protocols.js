@@ -87,6 +87,14 @@ export function renderProtocolsView(state, actions) {
             <span>Lote: <strong>${escapeHtml(t.lotName)}</strong></span>
             <span>Início: ${formatDateTimeBr(t.startedAt)}</span>
             ${t.slaughterWithdrawalUntil ? `<span>Abate livre: <strong>${formatDateBr(t.slaughterWithdrawalUntil)}</strong></span>` : ""}
+            <span style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;">
+              <select class="btn-sm" data-link-treatment="${escapeHtml(t.id)}" style="padding:2px 6px;font-size:0.75rem;border:1px solid var(--border);border-radius:4px;">
+                <option value="">${t.animalId ? "Trocar animal..." : "Vincular animal..."}</option>
+                ${(state.animals || [])
+                  .map((a) => `<option value="${escapeHtml(a.id)}" ${t.animalId === a.id ? "selected" : ""}>${escapeHtml(a.tagCode)}${a.name ? ` (${escapeHtml(a.name)})` : ""}</option>`)
+                  .join("")}
+              </select>
+            </span>
           </div>
           <div>${dosesHtml}</div>
         </div>
@@ -96,5 +104,10 @@ export function renderProtocolsView(state, actions) {
 
   trEl.querySelectorAll("button[data-complete-dose]").forEach((btn) => {
     btn.addEventListener("click", () => actions.completeDose(btn.dataset.completeDose));
+  });
+  trEl.querySelectorAll("select[data-link-treatment]").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      if (sel.value) actions.linkTreatmentAnimal(sel.dataset.linkTreatment, sel.value);
+    });
   });
 }
