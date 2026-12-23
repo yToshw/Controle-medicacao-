@@ -440,6 +440,9 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     assert.equal(synRes.status, 201);
     const synData = await synRes.json();
     assert.match(synData.movements[0].medicationName, /Floxiclin/i);
+    // Sem durationDays explícito -> apenas 1 dose já aplicada, nenhuma pendente futura
+    assert.equal(synData.doses.filter((d: { status: string }) => d.status === "pending").length, 0);
+    assert.equal(synData.treatment.status, "completed");
 
     // Vincula tratamento posterior a um animal (ex: "foi aplicado no Gerson") e transfere carência + movimentações
     const gersonRes = await herdHandler(

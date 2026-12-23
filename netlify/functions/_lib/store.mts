@@ -895,11 +895,7 @@ export async function applyMedications(context: Context | undefined, payload: Ap
   const now = new Date();
   const nowIso = now.toISOString();
   const shouldCreateTreatment = payload.createTreatment !== false && Boolean(payload.disease?.trim() || animal || lot || maxSlaughterDays > 0);
-  const defaultDuration = Math.max(
-    1,
-    Number(payload.durationDays) ||
-      Math.max(...resolved.map((r) => findBulaForMed(r.med.bulaKey || r.med.name)?.defaultDurationDays || 1))
-  );
+  const defaultDuration = Math.max(1, Number(payload.durationDays) || 1);
   const intervalHours = Math.max(4, Number(payload.intervalHours) || 24);
 
   let treatment: TreatmentRecord | null = null;
@@ -970,7 +966,7 @@ export async function applyMedications(context: Context | undefined, payload: Ap
 
     if (treatment) {
       const bula = findBulaForMed(r.med.bulaKey || r.med.name);
-      const itemDuration = Math.max(1, Number(r.item.durationDays) || Number(payload.durationDays) || bula?.defaultDurationDays || 1);
+      const itemDuration = Math.max(1, Number(r.item.durationDays) || Number(payload.durationDays) || 1);
       const itemInterval = Math.max(4, Number(r.item.intervalHours) || intervalHours);
 
       // Dose 1 (ja aplicada agora)
@@ -1707,7 +1703,20 @@ export async function updateTreatment(context: Context | undefined, id: string, 
     }
   }
 
+  if (patch.clearPendingDoses) {
+    handle.db.treatmentDoses = handle.db.treatmentDoses.filter(
+      (d) => !(d.treatmentId === tr.id && d.status === "pending")
+    );
+    if (tr.status === "active") tr.status = "completed";
+  }
+
   if (handle.backend === "postgres" && handle.pgPool) {
+    if (patch.clearPendingDoses) {
+      await handle.pgPool.query(
+        `DELETE FROM treatment_doses WHERE treatment_id=$1 AND status='pending'`,
+        [tr.id]
+      );
+    }
     await handle.pgPool.query(
       `UPDATE treatments SET animal_id=$1, lot_id=$2, disease=$3, status=$4, note=$5 WHERE id=$6`,
       [tr.animalId, tr.lotId, tr.disease, tr.status, tr.note, tr.id]

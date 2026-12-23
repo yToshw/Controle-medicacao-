@@ -427,6 +427,20 @@ const actions = {
     }
   },
 
+  async clearPendingDoses(treatmentId) {
+    if (!confirm("Remover as doses futuras pendentes e encerrar este tratamento? (A carência continua ativa.)")) return;
+    try {
+      setSyncStatus("syncing", "Encerrando pendentes...");
+      await api.updateTreatment(treatmentId, { clearPendingDoses: true });
+      await refreshAfterMutation(["treatments", "agenda"]);
+      setSyncStatus("synced", "Sincronizado");
+      showToast("Doses futuras removidas! Carência preservada.");
+    } catch (err) {
+      setSyncStatus("offline", "Erro");
+      showToast(err.message || "Erro ao cancelar doses pendentes.");
+    }
+  },
+
   openSanitaryModal() {
     document.getElementById("sanitaryForm").reset();
     populateLotSelect("sanitaryLot");

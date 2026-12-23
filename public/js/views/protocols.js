@@ -78,7 +78,8 @@ export function renderProtocolsView(state, actions) {
               <span class="med-name">${escapeHtml(t.disease)}</span>
               ${statusBadge}
             </div>
-            <div class="med-readout">
+            <div class="med-readout" style="display:flex;align-items:center;gap:6px;">
+              ${pending.length > 0 ? `<button type="button" class="btn-sm btn-danger" data-clear-pending="${escapeHtml(t.id)}">Cancelar pendentes</button>` : ""}
               <strong>${t.totalCostBrl > 0 ? formatBrl(t.totalCostBrl) : "-"}</strong>
             </div>
           </div>
@@ -109,5 +110,8 @@ export function renderProtocolsView(state, actions) {
     sel.addEventListener("change", () => {
       if (sel.value) actions.linkTreatmentAnimal(sel.dataset.linkTreatment, sel.value);
     });
+  });
+  trEl.querySelectorAll("button[data-clear-pending]").forEach((btn) => {
+    btn.addEventListener("click", () => actions.clearPendingDoses(btn.dataset.clearPending));
   });
 }
