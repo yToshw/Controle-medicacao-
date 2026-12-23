@@ -1,0 +1,7 @@
+node_modules/
+.netlify/
+.env
+.env.local
+discord-bot/.env
+discord-bot/node_modules/
+*.log

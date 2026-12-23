@@ -1,0 +1,109 @@
+import "dotenv/config";
+import { Client, GatewayIntentBits, Partials } from "discord.js";
+import { getCatalogSnapshot, farmApi } from "./apiClient.js";
+import { isAudioAttachment, parseAudioCommand, parseTextCommand } from "./aiParser.js";
+import {
+  buildAgendaEmbed,
+  handleButtonInteraction,
+  handleParsedIntent,
+} from "./actionHandler.js";
+import { startDailyScheduler } from "./scheduler.js";
+
+const BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
+const CHANNEL_ID = (process.env.DISCORD_CHANNEL_ID || "").trim();
+const ALLOWED_USER_IDS = new Set(
+  (process.env.DISCORD_ALLOWED_USER_IDS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+if (!BOT_TOKEN || !CHANNEL_ID) {
+  console.error("Configure DISCORD_BOT_TOKEN e DISCORD_CHANNEL_ID no arquivo .env.");
+  process.exit(1);
+}
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+  ],
+  partials: [Partials.Channel],
+});
+
+client.once("ready", () => {
+  console.log(`[bot] Online como ${client.user.tag} | Canal exclusivo: ${CHANNEL_ID}`);
+  if (ALLOWED_USER_IDS.size === 0) {
+    console.warn("[bot] ATENÇÃO: DISCORD_ALLOWED_USER_IDS está vazio! Defina seu ID de usuário no .env para maior segurança.");
+  }
+  startDailyScheduler(client, CHANNEL_ID);
+});
+
+client.on("messageCreate", async (message) => {
+  if (message.author.bot) return;
+  if (message.channelId !== CHANNEL_ID) return;
+  if (ALLOWED_USER_IDS.size > 0 && !ALLOWED_USER_IDS.has(message.author.id)) {
+    return;
+  }
+
+  const content = (message.content || "").trim();
+  const lower = content.toLowerCase();
+  const audioAttachment = [...message.attachments.values()].find(isAudioAttachment);
+
+  try {
+    // Atalhos diretos sem custo de IA
+    if (!audioAttachment && (lower === "!agenda" || lower === "!hoje")) {
+      await message.channel.sendTyping();
+      const agenda = await farmApi.getAgenda(7);
+      await message.reply({ embeds: [buildAgendaEmbed(agenda)] });
+      return;
+    }
+    if (!audioAttachment && lower === "!estoque") {
+      await message.channel.sendTyping();
+      await handleParsedIntent(message, { intent: "query_stock", transcript: content, summary: "Consulta estoque" }, "discord_text");
+      return;
+    }
+    if (!audioAttachment && (lower === "!carencia" || lower === "!carência")) {
+      await message.channel.sendTyping();
+      await handleParsedIntent(message, { intent: "query_withdrawals", transcript: content, summary: "Consulta carências" }, "discord_text");
+      return;
+    }
+    if (!audioAttachment && (lower === "!resumo" || lower === "!financeiro")) {
+      await message.channel.sendTyping();
+      await handleParsedIntent(message, { intent: "query_finance", transcript: content, summary: "Resumo financeiro" }, "discord_text");
+      return;
+    }
+
+    if (!audioAttachment && !content) return;
+
+    await message.channel.sendTyping();
+    const snapshot = await getCatalogSnapshot();
+
+    if (audioAttachment) {
+      const parsed = await parseAudioCommand(audioAttachment, content, snapshot);
+      await handleParsedIntent(message, parsed, "discord_audio");
+    } else {
+      const parsed = await parseTextCommand(content, snapshot);
+      await handleParsedIntent(message, parsed, "discord_text");
+    }
+  } catch (err) {
+    console.error("[bot] Erro ao processar mensagem:", err);
+    await message.reply(`Erro ao processar comando: ${err.message || "tente novamente."}`).catch(() => {});
+  }
+});
+
+client.on("interactionCreate", async (interaction) => {
+  if (!interaction.isButton()) return;
+  if (interaction.channelId !== CHANNEL_ID) return;
+  try {
+    await handleButtonInteraction(interaction, ALLOWED_USER_IDS);
+  } catch (err) {
+    console.error("[bot] Erro ao processar botão:", err);
+    if (!interaction.replied && !interaction.deferred) {
+      await interaction.reply({ content: `Erro: ${err.message}`, ephemeral: true }).catch(() => {});
+    }
+  }
+});
+
+client.login(BOT_TOKEN);

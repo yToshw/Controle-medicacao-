@@ -1,0 +1,18 @@
+{
+  "name": "fazenda-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bot dedicado do Discord (#controle-de-medicacao) com interpretação de áudio e texto via Gemini",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "check": "node --check src/index.js && node --check src/apiClient.js && node --check src/aiParser.js && node --check src/actionHandler.js && node --check src/scheduler.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "discord.js": "^14.18.0",
+    "dotenv": "^16.4.7",
+    "node-cron": "^3.0.3"
+  }
+}

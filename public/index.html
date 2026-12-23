@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fazenda &amp; Farmácia Veterinária</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <!-- Tela de PIN (ativa apenas quando APP_PIN está configurado no Netlify) -->
+  <div class="pin-overlay" id="pinOverlay">
+    <form class="pin-card" id="pinForm">
+      <h2>Acesso Restrito</h2>
+      <p>Informe o PIN do sistema da fazenda para continuar.</p>
+      <input type="password" inputmode="numeric" id="pinInput" placeholder="••••" autocomplete="current-password" required>
+      <div class="pin-error" id="pinError"></div>
+      <button type="submit" class="btn-primary" style="width:100%;">Entrar</button>
+    </form>
+  </div>
+
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>Fazenda &amp; Farmácia Veterinária</h1>
+        <p>Controle de estoque em mL, rebanho, carências, sanitário e custos</p>
+        <div class="sync-row">
+          <span class="sync-pill syncing" id="syncPill">
+            <span class="sync-dot"></span>
+            <span id="syncText">Conectando...</span>
+          </span>
+          <span class="db-chip" id="dbChip">Blobs</span>
+          <button type="button" class="btn-sync" id="btnSyncNow">Sincronizar</button>
+          <button type="button" class="btn-sync" id="btnLogout" style="display:none;">Sair</button>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn-ok" id="btnQuickApply">Aplicar</button>
+        <button type="button" class="btn-primary" id="btnNewMed">+ Nova Medicação</button>
+      </div>
+    </header>
+
+    <div class="agenda-strip clean" id="agendaStrip">
+      <span>Carregando agenda do dia...</span>
+    </div>
+
+    <nav class="main-tabs" role="tablist">
+      <button type="button" class="main-tab active" data-tab="estoque">Medicações <span class="tab-count" id="badgeMedLow" style="display:none;">0</span></button>
+      <button type="button" class="main-tab" data-tab="historico">Histórico</button>
+      <button type="button" class="main-tab" data-tab="rebanho">Rebanho</button>
+      <button type="button" class="main-tab" data-tab="protocolos">Protocolos &amp; Carência <span class="tab-count" id="badgeProtocol" style="display:none;">0</span></button>
+      <button type="button" class="main-tab" data-tab="sanitario">Sanitário <span class="tab-count" id="badgeSanitary" style="display:none;">0</span></button>
+      <button type="button" class="main-tab" data-tab="financeiro">Financeiro</button>
+      <button type="button" class="main-tab" data-tab="bulas">Bulas</button>
+      <button type="button" class="main-tab" data-tab="formulas">Fórmulas</button>
+      <button type="button" class="main-tab" data-tab="alertas">Alertas <span class="tab-count" id="badgeAlerts" style="display:none;">0</span></button>
+    </nav>
+
+    <!-- TAB: MEDICAÇÕES -->
+    <section class="tab-panel active" id="tab-estoque">
+      <div class="summary-grid">
+        <div class="summary-card">
+          <div class="label">Frascos Ativos</div>
+          <div class="value" id="statTotal">0</div>
+        </div>
+        <div class="summary-card ok">
+          <div class="label">Volume Total</div>
+          <div class="value" id="statMl">0 ml</div>
+        </div>
+        <div class="summary-card alert">
+          <div class="label">No Vermelho</div>
+          <div class="value" id="statLow">0</div>
+        </div>
+        <div class="summary-card">
+          <div class="label">Capital / Validade</div>
+          <div class="value" id="statValue">R$ 0,00</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search-box">
+          <input type="search" id="searchInput" placeholder="Buscar medicação, lote ou anotação...">
+        </div>
+        <div class="filter-tabs">
+          <button type="button" class="filter-tab btn-sm active" data-filter="all">Todas</button>
+          <button type="button" class="filter-tab btn-sm" data-filter="low">No Vermelho</button>
+          <button type="button" class="filter-tab btn-sm" data-filter="exp">Vencendo (&le;30d)</button>
+          <button type="button" class="filter-tab btn-sm" data-filter="ok">OK</button>
+        </div>
+      </div>
+
+      <div class="med-list" id="medList">
+        <div class="empty-state">Carregando medicações...</div>
+      </div>
+    </section>
+
+    <!-- TAB: HISTÓRICO -->
+    <section class="tab-panel" id="tab-historico">
+      <div class="toolbar">
+        <div class="search-box">
+          <input type="search" id="histSearch" placeholder="Buscar por medicação, doença ou nota...">
+        </div>
+        <select id="histTypeFilter">
+          <option value="">Todos os tipos</option>
+          <option value="OUT">Saída (Aplicação)</option>
+          <option value="IN">Entrada (Compra/Reposição)</option>
+          <option value="DISCARD">Descarte</option>
+        </select>
+        <select id="histSourceFilter">
+          <option value="">Todas as origens</option>
+          <option value="web">Web</option>
+          <option value="discord_audio">Discord Áudio</option>
+          <option value="discord_text">Discord Texto</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data/Hora</th>
+              <th>Tipo</th>
+              <th>Medicação / Motivo</th>
+              <th>Volume</th>
+              <th>Custo</th>
+              <th>Destino / Origem</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody">
+            <tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Carregando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB: REBANHO -->
+    <section class="tab-panel" id="tab-rebanho">
+      <div class="toolbar">
+        <div class="sub-tabs" style="margin-bottom:0;">
+          <button type="button" class="sub-tab herd-sub-tab btn-sm active" data-sub="animals">Animais</button>
+          <button type="button" class="sub-tab herd-sub-tab btn-sm" data-sub="lots">Lotes</button>
+          <button type="button" class="sub-tab herd-sub-tab btn-sm" data-sub="paddocks">Piquetes</button>
+        </div>
+        <div class="med-actions">
+          <button type="button" class="btn-sm btn-primary" id="btnNewAnimal">+ Novo Animal</button>
+          <button type="button" class="btn-sm" id="btnNewLot">+ Novo Lote</button>
+          <button type="button" class="btn-sm" id="btnNewPaddock">+ Novo Piquete</button>
+          <button type="button" class="btn-sm btn-ok" id="btnWeigh">Pesar</button>
+          <button type="button" class="btn-sm" id="btnMovePaddock">Mover Lote</button>
+        </div>
+      </div>
+      <div class="search-box" style="margin-bottom:10px;">
+        <input type="search" id="herdSearch" placeholder="Filtrar animais por brinco, nome, categoria ou lote...">
+      </div>
+      <div id="herdContent">
+        <div class="empty-state">Carregando rebanho...</div>
+      </div>
+    </section>
+
+    <!-- TAB: PROTOCOLOS & CARÊNCIA -->
+    <section class="tab-panel" id="tab-protocolos">
+      <div class="section-heading">Animais em Carência Ativa (Abate / Leite)</div>
+      <div id="withdrawalsList"></div>
+
+      <div class="section-heading">Tratamentos e Doses Agendadas</div>
+      <div id="treatmentsList"></div>
+    </section>
+
+    <!-- TAB: SANITÁRIO -->
+    <section class="tab-panel" id="tab-sanitario">
+      <div class="toolbar">
+        <div style="font-size:0.86rem;color:var(--text-muted);">
+          Controle de vacinas (Clostridioses, Raiva, Aftosa, Brucelose), vermífugos e carrapato por lote.
+        </div>
+        <button type="button" class="btn-sm btn-primary" id="btnNewSanitary">+ Novo Evento</button>
+      </div>
+      <div id="sanitaryList"></div>
+    </section>
+
+    <!-- TAB: FINANCEIRO -->
+    <section class="tab-panel" id="tab-financeiro">
+      <div class="toolbar">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <label for="financeMonth" style="font-size:0.84rem;font-weight:600;">Mês:</label>
+          <input type="month" id="financeMonth" style="padding:6px 8px;border:1px solid var(--border);border-radius:4px;">
+        </div>
+        <div class="med-actions">
+          <button type="button" class="btn-sm" id="btnExportCsv">Exportar CSV</button>
+          <button type="button" class="btn-sm btn-primary" id="btnPrintReport">Imprimir / PDF</button>
+        </div>
+      </div>
+      <div id="financeContent"></div>
+    </section>
+
+    <!-- TAB: BULAS -->
+    <section class="tab-panel" id="tab-bulas">
+      <div class="calc-bar">
+        <label for="calcAnimalSelect">Animal / Lote:</label>
+        <select id="calcAnimalSelect">
+          <option value="">— Informar peso manual —</option>
+        </select>
+        <label for="calcWeight">Peso (kg):</label>
+        <input type="number" id="calcWeight" min="1" step="1" placeholder="Ex: 300">
+        <span class="calc-hint">Calcula automaticamente a coluna de dose abaixo</span>
+      </div>
+      <div class="notice-bar danger" id="calcPregnantWarn" style="display:none;">
+        <strong>Atenção Gestante:</strong> Animal marcado como <strong>PRENHE</strong>. Corticoides (Dexa) e medicamentos restritos estão sinalizados na tabela abaixo.
+      </div>
+      <div class="search-box" style="margin-bottom:10px;">
+        <input type="search" id="bulaSearch" placeholder="Buscar bula por nome, ativo, doença ou carência...">
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Medicação</th>
+              <th>Dose de Bula</th>
+              <th id="thCalcCol" style="display:none;">Dose Calculada</th>
+              <th>Via</th>
+              <th>Frequência</th>
+            </tr>
+          </thead>
+          <tbody id="bulaTableBody"></tbody>
+        </table>
+      </div>
+      <div class="section-heading">Fichas Detalhadas</div>
+      <div class="accordion-list" id="bulaDetailList"></div>
+    </section>
+
+    <!-- TAB: FÓRMULAS -->
+    <section class="tab-panel" id="tab-formulas">
+      <div class="search-box" style="margin-bottom:10px;">
+        <input type="search" id="formulaSearch" placeholder="Buscar protocolo por doença ou medicamento...">
+      </div>
+      <div class="accordion-list" id="formulaList"></div>
+    </section>
+
+    <!-- TAB: ALERTAS -->
+    <section class="tab-panel" id="tab-alertas">
+      <div class="accordion-list" id="estrategiaList"></div>
+    </section>
+
+    <footer class="footer-tools">
+      <span>Farmácia &amp; Rebanho · Sincronização automática com Bot Discord via API</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn-sm" id="btnExportJson">Backup JSON</button>
+        <label class="btn-sm" style="border:1px solid var(--border);background:var(--surface);padding:4px 9px;border-radius:4px;cursor:pointer;font-weight:600;color:var(--text);">
+          Restaurar JSON
+          <input type="file" id="inputImportJson" accept=".json,application/json" style="display:none;">
+        </label>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODAL: Medicação (criar/editar) -->
+  <div class="modal-backdrop" id="medModal">
+    <div class="modal">
+      <h2 id="medModalTitle">Nova Medicação</h2>
+      <form id="medForm">
+        <input type="hidden" id="medId">
+        <div class="form-group">
+          <label for="medName">Nome do Medicamento *</label>
+          <input type="text" id="medName" required placeholder="Ex: Floxiclin">
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="medCurrent">Atual (mL) *</label>
+            <input type="text" inputmode="decimal" id="medCurrent" required>
+          </div>
+          <div class="form-group">
+            <label for="medCapacity">Escala (mL) *</label>
+            <input type="text" inputmode="decimal" id="medCapacity" required value="100">
+          </div>
+          <div class="form-group">
+            <label for="medMinStock">Mínimo (mL)</label>
+            <input type="text" inputmode="decimal" id="medMinStock" value="20">
+          </div>
+        </div>
+        <div class="cap-presets">
+          <button type="button" class="btn-sm" data-cap-preset="50">50 ml</button>
+          <button type="button" class="btn-sm" data-cap-preset="100">100 ml</button>
+          <button type="button" class="btn-sm" data-cap-preset="250">250 ml</button>
+          <button type="button" class="btn-sm" data-cap-preset="500">500 ml</button>
+          <button type="button" class="btn-sm" data-cap-preset="1000">1000 ml</button>
+        </div>
+        <div class="form-row-3" style="margin-top:10px;">
+          <div class="form-group">
+            <label for="medLot">Lote</label>
+            <input type="text" id="medLot" placeholder="L-2025">
+          </div>
+          <div class="form-group">
+            <label for="medExpires">Validade</label>
+            <input type="date" id="medExpires">
+          </div>
+          <div class="form-group">
+            <label for="medPrice">Preço frasco (R$)</label>
+            <input type="text" inputmode="decimal" id="medPrice" placeholder="Ex: 95,00">
+          </div>
+        </div>
+        <div id="medCostPreview" style="font-size:0.78rem;color:var(--primary);font-weight:600;margin-bottom:8px;"></div>
+        <div class="form-group">
+          <label for="medNote">Anotação</label>
+          <input type="text" id="medNote" placeholder="Ex: Antibiótico LA, geladeira...">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="medModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Aplicar Medicações (combo + alertas + tratamento) -->
+  <div class="modal-backdrop" id="applyModal">
+    <div class="modal">
+      <h2>Registrar Aplicação</h2>
+      <form id="applyForm">
+        <div class="form-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label style="margin:0;">Medicações e Doses (mL)</label>
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="btn-sm" id="btnAutoCalcDose">Calc. por peso</button>
+              <button type="button" class="btn-sm btn-ok" id="btnAddApplyItem">+ Item</button>
+            </div>
+          </div>
+          <div id="applyItemsContainer"></div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="applyAnimal">Animal</label>
+            <select id="applyAnimal"></select>
+          </div>
+          <div class="form-group">
+            <label for="applyLot">Lote</label>
+            <select id="applyLot"></select>
+          </div>
+          <div class="form-group">
+            <label for="applyPaddock">Piquete</label>
+            <select id="applyPaddock"></select>
+          </div>
+        </div>
+
+        <div id="applyAlertsBox"></div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="applyDisease">Doença / Motivo</label>
+            <input type="text" id="applyDisease" placeholder="Ex: Pneumonia, TPB">
+          </div>
+          <div class="form-group">
+            <label for="applyDuration">Duração (dias)</label>
+            <input type="number" id="applyDuration" min="1" max="30" placeholder="Auto">
+          </div>
+          <div class="form-group">
+            <label for="applyInterval">Intervalo (h)</label>
+            <input type="number" id="applyInterval" min="4" max="168" value="24">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="applyCreateTreatment" checked>
+            Gerar tratamento, próximas doses e carência automática
+          </label>
+        </div>
+
+        <div class="form-group">
+          <label for="applyNote">Observação</label>
+          <input type="text" id="applyNote" placeholder="Ex: Febre 40,5 °C, dividido em 2 pontos">
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" data-close-modal="applyModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Confirmar Aplicação</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Repor Estoque -->
+  <div class="modal-backdrop" id="restockModal">
+    <div class="modal">
+      <h2>Repor / Comprar Medicação</h2>
+      <form id="restockForm">
+        <div class="form-group">
+          <label for="restockMed">Medicação</label>
+          <select id="restockMed" required></select>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="restockAddMl">Adicionar (mL) *</label>
+            <input type="text" inputmode="decimal" id="restockAddMl" required>
+          </div>
+          <div class="form-group">
+            <label for="restockBottleVol">Vol. frasco (mL)</label>
+            <input type="text" inputmode="decimal" id="restockBottleVol" placeholder="100">
+          </div>
+          <div class="form-group">
+            <label for="restockPrice">Preço pago (R$)</label>
+            <input type="text" inputmode="decimal" id="restockPrice" placeholder="95,00">
+          </div>
+        </div>
+        <div id="restockCostPreview" style="font-size:0.78rem;color:var(--primary);font-weight:600;margin-bottom:8px;"></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="restockLot">Lote</label>
+            <input type="text" id="restockLot">
+          </div>
+          <div class="form-group">
+            <label for="restockExpires">Validade</label>
+            <input type="date" id="restockExpires">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="restockNote">Nota</label>
+          <input type="text" id="restockNote" placeholder="Ex: Agropecuária Centro">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="restockModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Confirmar Reposição</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Animal -->
+  <div class="modal-backdrop" id="animalModal">
+    <div class="modal">
+      <h2 id="animalModalTitle">Novo Animal</h2>
+      <form id="animalForm">
+        <input type="hidden" id="animalId">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="animalTag">Brinco *</label>
+            <input type="text" id="animalTag" required placeholder="Ex: 14">
+          </div>
+          <div class="form-group">
+            <label for="animalName">Nome / Apelido</label>
+            <input type="text" id="animalName" placeholder="Ex: Bezerro Pintado">
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="animalCategory">Categoria</label>
+            <select id="animalCategory">
+              <option value="Bezerro">Bezerro</option>
+              <option value="Novilha">Novilha</option>
+              <option value="Vaca">Vaca</option>
+              <option value="Garrote">Garrote</option>
+              <option value="Boi">Boi</option>
+              <option value="Touro">Touro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="animalSex">Sexo</label>
+            <select id="animalSex">
+              <option value="F">Fêmea</option>
+              <option value="M">Macho</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="animalWeight">Peso atual (kg)</label>
+            <input type="text" inputmode="decimal" id="animalWeight">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="animalLot">Lote</label>
+            <select id="animalLot"></select>
+          </div>
+          <div class="form-group">
+            <label for="animalPaddock">Piquete</label>
+            <select id="animalPaddock"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="animalPregnant">
+            Fêmea prenhe (ativa alertas contra corticoides/abortivos)
+          </label>
+        </div>
+        <div class="form-group">
+          <label for="animalNote">Observações</label>
+          <input type="text" id="animalNote">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="animalModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar Animal</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Lote -->
+  <div class="modal-backdrop" id="lotModal">
+    <div class="modal">
+      <h2>Novo Lote</h2>
+      <form id="lotForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="lotName">Nome do Lote *</label>
+            <input type="text" id="lotName" required placeholder="Ex: Lote 1 — Desmama">
+          </div>
+          <div class="form-group">
+            <label for="lotCategory">Categoria</label>
+            <input type="text" id="lotCategory" placeholder="Ex: Recria">
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="lotPaddock">Piquete Atual</label>
+            <select id="lotPaddock"></select>
+          </div>
+          <div class="form-group">
+            <label for="lotHeads">Cabeças</label>
+            <input type="number" id="lotHeads" min="0" value="0">
+          </div>
+          <div class="form-group">
+            <label for="lotAvgWeight">Peso Médio (kg)</label>
+            <input type="text" inputmode="decimal" id="lotAvgWeight" value="0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="lotNote">Observação</label>
+          <input type="text" id="lotNote">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="lotModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar Lote</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Piquete -->
+  <div class="modal-backdrop" id="paddockModal">
+    <div class="modal">
+      <h2>Novo Piquete</h2>
+      <form id="paddockForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="paddockName">Nome do Piquete *</label>
+            <input type="text" id="paddockName" required placeholder="Ex: Piquete 3">
+          </div>
+          <div class="form-group">
+            <label for="paddockForage">Capim / Pasto</label>
+            <input type="text" id="paddockForage" placeholder="Ex: Braquiária Brizantha">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="paddockArea">Área (ha)</label>
+            <input type="text" inputmode="decimal" id="paddockArea">
+          </div>
+          <div class="form-group">
+            <label for="paddockCap">Lotação máx. (cab.)</label>
+            <input type="number" id="paddockCap" min="0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="paddockNote">Observação</label>
+          <input type="text" id="paddockNote">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="paddockModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar Piquete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Pesagem -->
+  <div class="modal-backdrop" id="weighModal">
+    <div class="modal">
+      <h2>Registrar Pesagem</h2>
+      <form id="weighForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="weighAnimal">Animal (individual)</label>
+            <select id="weighAnimal"></select>
+          </div>
+          <div class="form-group">
+            <label for="weighLot">Ou Lote (peso médio)</label>
+            <select id="weighLot"></select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="weighKg">Peso (kg) *</label>
+            <input type="text" inputmode="decimal" id="weighKg" required>
+          </div>
+          <div class="form-group">
+            <label for="weighDate">Data</label>
+            <input type="date" id="weighDate">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="weighNote">Observação</label>
+          <input type="text" id="weighNote">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="weighModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar Pesagem</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Mover Piquete -->
+  <div class="modal-backdrop" id="movePaddockModal">
+    <div class="modal">
+      <h2>Mover Lote de Piquete</h2>
+      <form id="movePaddockForm">
+        <div class="form-group">
+          <label for="moveLot">Lote *</label>
+          <select id="moveLot" required></select>
+        </div>
+        <div class="form-group">
+          <label for="moveToPaddock">Novo Piquete *</label>
+          <select id="moveToPaddock" required></select>
+        </div>
+        <div class="form-group">
+          <label for="moveNote">Observação</label>
+          <input type="text" id="moveNote" placeholder="Ex: Pasto anterior baixo">
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="movePaddockModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Confirmar Mudança</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Evento Sanitário -->
+  <div class="modal-backdrop" id="sanitaryModal">
+    <div class="modal">
+      <h2>Novo Evento Sanitário</h2>
+      <form id="sanitaryForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="sanitaryTitle">Descrição *</label>
+            <input type="text" id="sanitaryTitle" required placeholder="Ex: Vacina Clostridioses">
+          </div>
+          <div class="form-group">
+            <label for="sanitaryType">Tipo</label>
+            <select id="sanitaryType">
+              <option value="vaccine">Vacina</option>
+              <option value="deworming">Vermífugo</option>
+              <option value="ectoparasite">Carrapato / Mosca</option>
+              <option value="other">Outro</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="sanitaryLot">Lote</label>
+            <select id="sanitaryLot"></select>
+          </div>
+          <div class="form-group">
+            <label for="sanitaryDueDate">Data prevista *</label>
+            <input type="date" id="sanitaryDueDate" required>
+          </div>
+          <div class="form-group">
+            <label for="sanitaryRecurrence">Repete (dias)</label>
+            <input type="number" id="sanitaryRecurrence" min="0" value="0" placeholder="0 = única">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="sanitaryCost">Custo est. (R$)</label>
+            <input type="text" inputmode="decimal" id="sanitaryCost">
+          </div>
+          <div class="form-group">
+            <label for="sanitaryNote">Observação</label>
+            <input type="text" id="sanitaryNote">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close-modal="sanitaryModal">Cancelar</button>
+          <button type="submit" class="btn-primary">Agendar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast">
+    <span id="toastText"></span>
+    <button type="button" id="toastUndoBtn" style="display:none;">Desfazer</button>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

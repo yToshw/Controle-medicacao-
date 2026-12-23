@@ -1,0 +1,178 @@
+import { GoogleGenAI, Type } from "@google/genai";
+
+const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+let aiClient = null;
+function getAi() {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY não configurada no .env do bot.");
+  if (!aiClient) aiClient = new GoogleGenAI({ apiKey: key });
+  return aiClient;
+}
+
+const RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    intent: {
+      type: Type.STRING,
+      description:
+        "Uma das ações: apply_meds, restock_med, record_weighing, move_paddock, query_stock, query_dose, query_withdrawals, query_agenda, query_finance, unknown",
+    },
+    transcript: {
+      type: Type.STRING,
+      description: "Transcrição fiel em português (se for áudio) ou texto original.",
+    },
+    summary: {
+      type: Type.STRING,
+      description: "Resumo curto e claro em português do que foi entendido.",
+    },
+    items: {
+      type: Type.ARRAY,
+      description: "Lista de medicações e doses para apply_meds.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          medicationName: { type: Type.STRING },
+          doseMl: { type: Type.NUMBER },
+          via: { type: Type.STRING },
+          durationDays: { type: Type.NUMBER },
+        },
+        required: ["medicationName", "doseMl"],
+      },
+    },
+    medicationName: { type: Type.STRING },
+    addMl: { type: Type.NUMBER },
+    bottleVolumeMl: { type: Type.NUMBER },
+    bottlePriceBrl: { type: Type.NUMBER },
+    lotNumber: { type: Type.STRING },
+    expiresAt: { type: Type.STRING, description: "Formato YYYY-MM-DD se mencionado." },
+    animalTag: { type: Type.STRING, description: "Apenas código/brinco ou apelido curto." },
+    lotName: { type: Type.STRING },
+    paddockName: { type: Type.STRING },
+    disease: { type: Type.STRING },
+    durationDays: { type: Type.NUMBER },
+    weightKg: { type: Type.NUMBER },
+    note: { type: Type.STRING },
+  },
+  required: ["intent", "transcript", "summary"],
+};
+
+function buildSystemInstruction(snapshot) {
+  const medNames = (snapshot.meds || []).map((m) => `${m.name} (${m.currentMl} ml)`).join(", ");
+  const animalList = (snapshot.animals || [])
+    .slice(0, 60)
+    .map((a) => `${a.tagCode}${a.name ? `/${a.name}` : ""}${a.lastWeightKg ? ` ${a.lastWeightKg}kg` : ""}${a.isPregnant ? " [prenhe]" : ""}`)
+    .join(", ");
+  const lotList = (snapshot.lots || []).map((l) => l.name).join(", ");
+  const paddockList = (snapshot.paddocks || []).map((p) => p.name).join(", ");
+
+  return [
+    "Você é o assistente veterinário e operacional de uma fazenda no Brasil.",
+    "Sua tarefa é transcrever áudios (se houver) e converter mensagens livres sobre a farmácia veterinária e o rebanho em JSON estruturado.",
+    "Mapeie nomes aproximados de remédios, lotes e piquetes para os nomes exatos cadastrados abaixo sempre que possível.",
+    "",
+    `Medicações cadastradas: ${medNames || "(nenhuma carregada)"}`,
+    `Animais cadastrados: ${animalList || "(nenhum)"}`,
+    `Lotes cadastrados: ${lotList || "(nenhum)"}`,
+    `Piquetes cadastrados: ${paddockList || "(nenhum)"}`,
+    "",
+    "Regras de classificação:",
+    "- Aplicação / baixa de remédio -> intent: 'apply_meds' (preencha items[], animalTag/lotName/paddockName, disease, durationDays se informado).",
+    "- Compra / reposição de frasco -> intent: 'restock_med' (preencha medicationName, addMl, bottleVolumeMl, bottlePriceBrl, lotNumber, expiresAt).",
+    "- Pesagem de animal ou lote -> intent: 'record_weighing' (preencha animalTag ou lotName, weightKg).",
+    "- Troca de piquete -> intent: 'move_paddock' (preencha lotName ou animalTag, paddockName).",
+    "- Pergunta sobre estoque -> intent: 'query_stock' (preencha medicationName se citou um específico).",
+    "- Pergunta de dose/bula por peso -> intent: 'query_dose' (preencha medicationName, weightKg e/ou animalTag).",
+    "- Pergunta sobre animais em carência -> intent: 'query_withdrawals'.",
+    "- Pergunta sobre agenda/doses do dia/vacinas/pendências -> intent: 'query_agenda'.",
+    "- Pergunta sobre gastos/financeiro/lista de compras -> intent: 'query_finance'.",
+    "- Mensagem fora do escopo ou ininteligível -> intent: 'unknown'.",
+    "- Em números em português: 'vírgula' é decimal (ex: 2,5 ml = 2.5).",
+  ].join("\n");
+}
+
+function inferAudioMimeType(attachment) {
+  const ct = (attachment.contentType || "").toLowerCase();
+  if (ct.startsWith("audio/")) return ct.split(";")[0];
+  const name = (attachment.name || "").toLowerCase();
+  if (name.endsWith(".ogg") || name.endsWith(".opus")) return "audio/ogg";
+  if (name.endsWith(".mp3")) return "audio/mpeg";
+  if (name.endsWith(".wav")) return "audio/wav";
+  if (name.endsWith(".m4a")) return "audio/mp4";
+  if (name.endsWith(".webm")) return "audio/webm";
+  return "audio/ogg";
+}
+
+export function isAudioAttachment(attachment) {
+  const ct = (attachment.contentType || "").toLowerCase();
+  const name = (attachment.name || "").toLowerCase();
+  return (
+    ct.startsWith("audio/") ||
+    /\.(ogg|opus|mp3|wav|m4a|webm)$/i.test(name)
+  );
+}
+
+export async function parseTextCommand(text, snapshot) {
+  const ai = getAi();
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: `Mensagem do usuário:\n${text}` }],
+      },
+    ],
+    config: {
+      systemInstruction: buildSystemInstruction(snapshot),
+      responseMimeType: "application/json",
+      responseSchema: RESPONSE_SCHEMA,
+      temperature: 0.1,
+    },
+  });
+
+  const raw = response.text || "{}";
+  return JSON.parse(raw);
+}
+
+export async function parseAudioCommand(attachment, extraText, snapshot) {
+  const ai = getAi();
+  const res = await fetch(attachment.url);
+  if (!res.ok) {
+    throw new Error(`Falha ao baixar áudio do Discord (HTTP ${res.status}).`);
+  }
+  const arrayBuf = await res.arrayBuffer();
+  const maxBytes = 18 * 1024 * 1024;
+  if (arrayBuf.byteLength > maxBytes) {
+    throw new Error("Áudio muito grande (máximo 18 MB).");
+  }
+  const base64Audio = Buffer.from(arrayBuf).toString("base64");
+  const mimeType = inferAudioMimeType(attachment);
+
+  const parts = [
+    {
+      inlineData: {
+        data: base64Audio,
+        mimeType,
+      },
+    },
+    {
+      text: extraText
+        ? `Transcreva o áudio em português e interprete a solicitação. Texto complementar: ${extraText}`
+        : "Transcreva este áudio em português e interprete a solicitação para o JSON estruturado.",
+    },
+  ];
+
+  const response = await ai.models.generateContent({
+    model: MODEL,
+    contents: [{ role: "user", parts }],
+    config: {
+      systemInstruction: buildSystemInstruction(snapshot),
+      responseMimeType: "application/json",
+      responseSchema: RESPONSE_SCHEMA,
+      temperature: 0.1,
+    },
+  });
+
+  const raw = response.text || "{}";
+  return JSON.parse(raw);
+}
