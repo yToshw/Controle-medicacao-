@@ -5,7 +5,6 @@ import agendaHandler from "../netlify/functions/agenda.mts";
 import authHandler from "../netlify/functions/auth.mts";
 import formulasHandler from "../netlify/functions/formulas.mts";
 import herdHandler from "../netlify/functions/herd.mts";
-import medsActionsHandler from "../netlify/functions/meds-actions.mts";
 import medsHandler from "../netlify/functions/meds.mts";
 import movementsHandler from "../netlify/functions/movements.mts";
 import reportsHandler from "../netlify/functions/reports.mts";
@@ -219,13 +218,13 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     );
 
     // Repõe Izoot B12 para registrar preço e auto-escala
-    const restockRes = await medsActionsHandler(
+    const restockRes = await medsHandler(
       makeReq("/api/meds/restock", {
         method: "POST",
         headers: authHeader,
         body: { medicationName: "Izoot B12", addMl: 100, bottleVolumeMl: 100, bottlePriceBrl: 100, lotNumber: "L1" },
       }),
-      makeCtx()
+      makeCtx({ id: "restock" })
     );
     assert.equal(restockRes.status, 201);
     const restockData = await restockRes.json();
@@ -233,7 +232,7 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     assert.ok(restockData.med.capacity >= restockData.med.current);
 
     // Aplica Pirosan + Izoot B12 + Perical + Tormicina LA + Dexa na vaca prenhe
-    const applyRes = await medsActionsHandler(
+    const applyRes = await medsHandler(
       makeReq("/api/meds/apply", {
         method: "POST",
         headers: authHeader,
@@ -251,7 +250,7 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
           source: "discord_audio",
         },
       }),
-      makeCtx()
+      makeCtx({ id: "apply" })
     );
     assert.equal(applyRes.status, 201);
     const applyData = await applyRes.json();
@@ -398,7 +397,7 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     const updatedFormula = (await patchRes.json()).formula;
 
     // Aplica todos os itens da fórmula personalizada e confirma desconto no estoque
-    const applyRes = await medsActionsHandler(
+    const applyRes = await medsHandler(
       makeReq("/api/meds/apply", {
         method: "POST",
         headers: authHeader,
@@ -410,7 +409,7 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
           disease: updatedFormula.disease,
         },
       }),
-      makeCtx()
+      makeCtx({ id: "apply" })
     );
     assert.equal(applyRes.status, 201);
 
@@ -427,7 +426,7 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
     assert.equal(delRes.status, 200);
 
     // Resolve sinônimo/typo de princípio ativo (ex: "enrofloxaxina" -> Floxiclin)
-    const synRes = await medsActionsHandler(
+    const synRes = await medsHandler(
       makeReq("/api/meds/apply", {
         method: "POST",
         headers: authHeader,
@@ -436,7 +435,7 @@ describe("Fazenda & Farmácia Veterinária API v2", () => {
           disease: "Teste sinônimo",
         },
       }),
-      makeCtx()
+      makeCtx({ id: "apply" })
     );
     assert.equal(synRes.status, 201);
     const synData = await synRes.json();

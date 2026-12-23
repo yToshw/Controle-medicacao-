@@ -1,7 +1,16 @@
 import type { Config, Context } from "@netlify/functions";
 import { verifyRequestAuth } from "./_lib/auth.mts";
 import { jsonResponse, parseJsonBody } from "./_lib/http.mts";
-import { createMed, deleteMed, listMeds, replaceMedsBulk, updateMed } from "./_lib/store.mts";
+import {
+  applyMedications,
+  createMed,
+  deleteMed,
+  listMeds,
+  replaceMedsBulk,
+  restockMedication,
+  updateMed,
+} from "./_lib/store.mts";
+import type { ApplyMedicationsPayload, RestockPayload } from "./_lib/types.mts";
 
 export default async (req: Request, context: Context) => {
   const auth = verifyRequestAuth(req, context);
@@ -9,9 +18,34 @@ export default async (req: Request, context: Context) => {
     return jsonResponse({ error: "Não autorizado." }, 401);
   }
 
+  const url = new URL(req.url);
+  const path = url.pathname;
   const id = context.params?.id;
 
   try {
+    // Acoes especificas ANTES do roteamento generico /api/meds/:id
+    if ((path === "/api/meds/apply" || id === "apply") && req.method === "POST") {
+      const body = await parseJsonBody<ApplyMedicationsPayload>(req);
+      if (!body) return jsonResponse({ error: "JSON inválido." }, 400);
+      const res = await applyMedications(context, {
+        ...body,
+        actor: body.actor || auth.actor,
+        source: body.source || (auth.mode === "bot" ? "discord_text" : "web"),
+      });
+      return jsonResponse(res, 201);
+    }
+
+    if ((path === "/api/meds/restock" || id === "restock") && req.method === "POST") {
+      const body = await parseJsonBody<RestockPayload>(req);
+      if (!body) return jsonResponse({ error: "JSON inválido." }, 400);
+      const res = await restockMedication(context, {
+        ...body,
+        actor: body.actor || auth.actor,
+        source: body.source || (auth.mode === "bot" ? "discord_text" : "web"),
+      });
+      return jsonResponse(res, 201);
+    }
+
     // /api/meds/:id
     if (id) {
       if (req.method === "PATCH") {
@@ -73,6 +107,6 @@ export default async (req: Request, context: Context) => {
 };
 
 export const config: Config = {
-  path: ["/api/meds", "/api/meds/:id"],
+  path: ["/api/meds", "/api/meds/apply", "/api/meds/restock", "/api/meds/:id"],
   method: ["GET", "PUT", "POST", "PATCH", "DELETE"],
 };
