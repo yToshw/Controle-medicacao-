@@ -9,6 +9,7 @@
     "db:migrate": "tsx db/migrate.mts"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@netlify/blobs": "^8.1.0",
     "@netlify/functions": "^3.0.0",
     "pg": "^8.13.1"

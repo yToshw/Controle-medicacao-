@@ -33,7 +33,9 @@ export function renderHistoryView(state, actions) {
           <td>${escapeHtml(target)}<br>${srcBadge}</td>
           <td>${m.reverted
             ? `<span class="badge">Desfeito</span>`
-            : `<button class="btn-sm btn-danger" data-undo-mov="${escapeHtml(m.id)}">Desfazer</button>`}</td>
+            : m.pendingSync
+              ? `<span class="badge warn">Na fila (offline)</span>`
+              : `<button class="btn-sm btn-danger" data-undo-mov="${escapeHtml(m.id)}">Desfazer</button>`}</td>
         </tr>
       `;
     })

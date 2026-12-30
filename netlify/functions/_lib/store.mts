@@ -11,6 +11,7 @@ import {
 import {
   addDaysIsoDate,
   autoScaleCapacity,
+  birthDateFromAgeMonths,
   newId,
   round2,
   round4,
@@ -1363,6 +1364,15 @@ export async function createAnimal(context: Context | undefined, input: Record<s
 
   const weight = Math.max(0, round2(Number(input.lastWeightKg) || 0));
   const nowIso = new Date().toISOString();
+  const hasExplicitBirth = input.birthDate !== undefined;
+  const hasAgeMonths =
+    input.ageMonths !== undefined && input.ageMonths !== null && String(input.ageMonths).trim() !== "";
+  const resolvedBirthDate = hasExplicitBirth
+    ? toDateOnly(input.birthDate)
+    : hasAgeMonths && Number.isFinite(Number(input.ageMonths))
+      ? birthDateFromAgeMonths(Number(input.ageMonths))
+      : null;
+
   const rec: AnimalRecord = {
     id: newId("ani"),
     tagCode,
@@ -1372,7 +1382,7 @@ export async function createAnimal(context: Context | undefined, input: Record<s
     isPregnant: Boolean(input.isPregnant),
     lotId: input.lotId ? String(input.lotId) : null,
     paddockId: input.paddockId ? String(input.paddockId) : null,
-    birthDate: toDateOnly(input.birthDate),
+    birthDate: resolvedBirthDate,
     lastWeightKg: weight,
     lastWeighedAt: weight > 0 ? nowIso : null,
     status: String(input.status ?? "ativo"),
@@ -1424,7 +1434,15 @@ export async function updateAnimal(context: Context | undefined, id: string, pat
   if (patch.isPregnant !== undefined) rec.isPregnant = Boolean(patch.isPregnant);
   if (patch.lotId !== undefined) rec.lotId = patch.lotId ? String(patch.lotId) : null;
   if (patch.paddockId !== undefined) rec.paddockId = patch.paddockId ? String(patch.paddockId) : null;
-  if (patch.birthDate !== undefined) rec.birthDate = toDateOnly(patch.birthDate);
+  if (patch.birthDate !== undefined) {
+    rec.birthDate = toDateOnly(patch.birthDate);
+  } else if (patch.ageMonths !== undefined) {
+    const rawAge = patch.ageMonths;
+    rec.birthDate =
+      rawAge === null || String(rawAge).trim() === "" || !Number.isFinite(Number(rawAge))
+        ? null
+        : birthDateFromAgeMonths(Number(rawAge));
+  }
   if (patch.status !== undefined) rec.status = String(patch.status ?? "ativo");
   if (patch.note !== undefined) rec.note = String(patch.note ?? "").trim();
   rec.updatedAt = new Date().toISOString();

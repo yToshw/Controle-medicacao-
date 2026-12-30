@@ -3,7 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Farmácia">
   <title>Fazenda &amp; Farmácia Veterinária</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
@@ -30,30 +38,45 @@
           </span>
           <span class="db-chip" id="dbChip">Blobs</span>
           <button type="button" class="btn-sync" id="btnSyncNow">Sincronizar</button>
+          <button type="button" class="btn-sync" id="btnThemeToggle" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">🌙</button>
           <button type="button" class="btn-sync" id="btnLogout" style="display:none;">Sair</button>
         </div>
       </div>
       <div class="header-actions">
+        <button type="button" class="btn-voice" id="btnVoiceCall">📞 Ligar IA</button>
+        <button type="button" class="btn-ai" id="btnVisionScanner">📷 Foto IA</button>
         <button type="button" class="btn-ok" id="btnQuickApply">Aplicar</button>
-        <button type="button" class="btn-primary" id="btnNewMed">+ Nova Medicação</button>
+        <button type="button" class="btn-primary" id="btnNewMed">+ Medicação</button>
       </div>
     </header>
+
+    <div class="offline-banner" id="offlineBanner" style="display:none;">
+      <span id="offlineBannerText">Modo offline ativo.</span>
+      <div class="offline-banner-actions">
+        <button type="button" class="btn-sm" id="btnViewOfflineQueue" style="display:none;">Ver fila</button>
+        <button type="button" class="btn-sm btn-primary" id="btnRetrySync">Sincronizar</button>
+      </div>
+    </div>
 
     <div class="agenda-strip clean" id="agendaStrip">
       <span>Carregando agenda do dia...</span>
     </div>
 
-    <nav class="main-tabs" role="tablist">
-      <button type="button" class="main-tab active" data-tab="estoque">Medicações <span class="tab-count" id="badgeMedLow" style="display:none;">0</span></button>
-      <button type="button" class="main-tab" data-tab="historico">Histórico</button>
-      <button type="button" class="main-tab" data-tab="rebanho">Rebanho</button>
-      <button type="button" class="main-tab" data-tab="protocolos">Protocolos &amp; Carência <span class="tab-count" id="badgeProtocol" style="display:none;">0</span></button>
-      <button type="button" class="main-tab" data-tab="sanitario">Sanitário <span class="tab-count" id="badgeSanitary" style="display:none;">0</span></button>
-      <button type="button" class="main-tab" data-tab="financeiro">Financeiro</button>
-      <button type="button" class="main-tab" data-tab="bulas">Bulas</button>
-      <button type="button" class="main-tab" data-tab="formulas">Fórmulas</button>
-      <button type="button" class="main-tab" data-tab="alertas">Alertas <span class="tab-count" id="badgeAlerts" style="display:none;">0</span></button>
-    </nav>
+    <div class="main-tabs-wrap">
+      <nav class="main-tabs" id="mainTabsNav" role="tablist">
+        <button type="button" class="main-tab active" data-tab="estoque" draggable="true">Medicações <span class="tab-count" id="badgeMedLow" style="display:none;">0</span></button>
+        <button type="button" class="main-tab" data-tab="historico" draggable="true">Histórico</button>
+        <button type="button" class="main-tab" data-tab="rebanho" draggable="true">Rebanho</button>
+        <button type="button" class="main-tab" data-tab="protocolos" draggable="true">Protocolos &amp; Carência <span class="tab-count" id="badgeProtocol" style="display:none;">0</span></button>
+        <button type="button" class="main-tab" data-tab="sanitario" draggable="true">Sanitário <span class="tab-count" id="badgeSanitary" style="display:none;">0</span></button>
+        <button type="button" class="main-tab" data-tab="financeiro" draggable="true">Financeiro</button>
+        <button type="button" class="main-tab" data-tab="viabilidade" draggable="true">Compra Bezerro</button>
+        <button type="button" class="main-tab" data-tab="bulas" draggable="true">Bulas</button>
+        <button type="button" class="main-tab" data-tab="formulas" draggable="true">Fórmulas</button>
+        <button type="button" class="main-tab" data-tab="alertas" draggable="true">Alertas <span class="tab-count" id="badgeAlerts" style="display:none;">0</span></button>
+      </nav>
+      <button type="button" class="btn-tab-order" id="btnOrderTabs" title="Reorganizar ordem das abas" aria-label="Reorganizar ordem das abas">⇄</button>
+    </div>
 
     <!-- TAB: MEDICAÇÕES -->
     <section class="tab-panel active" id="tab-estoque">
@@ -86,6 +109,12 @@
           <button type="button" class="filter-tab btn-sm" data-filter="exp">Vencendo (&le;30d)</button>
           <button type="button" class="filter-tab btn-sm" data-filter="ok">OK</button>
         </div>
+        <select id="medSortSelect" aria-label="Ordenar medicações">
+          <option value="default">Ordem padrão</option>
+          <option value="pct_asc">Menor % primeiro</option>
+          <option value="exp_asc">Vencendo antes</option>
+          <option value="name_asc">Nome (A–Z)</option>
+        </select>
       </div>
 
       <div class="med-list" id="medList">
@@ -164,11 +193,52 @@
           <button type="button" class="btn-sm" id="btnNewPaddock">+ Novo Piquete</button>
           <button type="button" class="btn-sm btn-ok" id="btnWeigh">Pesar</button>
           <button type="button" class="btn-sm" id="btnMovePaddock">Mover Lote</button>
+          <button type="button" class="btn-sm" id="btnToggleEmbarque">📋 Embarque / GTA</button>
         </div>
       </div>
-      <div class="search-box" style="margin-bottom:10px;">
-        <input type="search" id="herdSearch" placeholder="Filtrar animais por brinco, nome, categoria ou lote...">
+      <div id="herdFilterBar" class="herd-filter-bar">
+        <div class="search-box">
+          <input type="search" id="herdSearch" placeholder="Filtrar por brinco, nome, categoria, lote ou idade...">
+        </div>
+        <select id="herdAgeFilter" aria-label="Filtrar por idade">
+          <option value="">Todas as idades</option>
+          <option value="0-3">0 a 3 meses</option>
+          <option value="4-8">4 a 8 meses</option>
+          <option value="9-12">9 a 12 meses</option>
+          <option value="13-24">13 a 24 meses (1–2 anos)</option>
+          <option value="25-36">25 a 36 meses (2–3 anos)</option>
+          <option value="37+">Acima de 36 meses (+3 anos)</option>
+          <option value="custom">Faixa personalizada...</option>
+          <option value="none">Sem idade</option>
+        </select>
+        <div id="herdAgeCustom" class="herd-age-custom" style="display:none;">
+          <input type="number" id="herdAgeMin" min="0" step="1" placeholder="De (m)">
+          <span>até</span>
+          <input type="number" id="herdAgeMax" min="0" step="1" placeholder="Até (m)">
+        </div>
+        <select id="herdLotFilter" aria-label="Filtrar por lote">
+          <option value="">Todos os lotes</option>
+        </select>
+        <select id="herdPaddockFilter" aria-label="Filtrar por piquete">
+          <option value="">Todos os piquetes</option>
+        </select>
+        <select id="herdSexFilter" aria-label="Filtrar por sexo ou carência">
+          <option value="">Sexo / Status</option>
+          <option value="M">Machos (M)</option>
+          <option value="F">Fêmeas (F)</option>
+          <option value="pregnant">Prenhes</option>
+          <option value="withdrawal">Em carência</option>
+          <option value="free">Liberados (sem carência)</option>
+        </select>
+        <select id="herdSortSelect" aria-label="Ordenar animais">
+          <option value="default">Ordenar: Padrão</option>
+          <option value="age_desc">Mais velhos primeiro</option>
+          <option value="age_asc">Mais novos primeiro</option>
+          <option value="weight_desc">Mais pesados primeiro</option>
+          <option value="tag_asc">Brinco (A–Z)</option>
+        </select>
       </div>
+      <div id="embarqueBar" class="embarque-bar" style="display:none;"></div>
       <div id="herdContent">
         <div class="empty-state">Carregando rebanho...</div>
       </div>
@@ -209,6 +279,11 @@
       <div id="financeContent"></div>
     </section>
 
+    <!-- TAB: COMPRA BEZERRO / VIABILIDADE -->
+    <section class="tab-panel" id="tab-viabilidade">
+      <div id="viabilityContent"></div>
+    </section>
+
     <!-- TAB: BULAS -->
     <section class="tab-panel" id="tab-bulas">
       <div class="calc-bar">
@@ -246,6 +321,26 @@
 
     <!-- TAB: FÓRMULAS -->
     <section class="tab-panel" id="tab-formulas">
+      <div class="calc-bar formula-calc-bar">
+        <label for="formulaAnimalSelect">Animal / Lote:</label>
+        <select id="formulaAnimalSelect">
+          <option value="">— Informar peso manual —</option>
+        </select>
+        <label for="formulaWeight">Peso (kg):</label>
+        <input type="number" id="formulaWeight" min="1" step="1" placeholder="Ex: 430">
+        <div class="weight-presets" aria-label="Atalhos de peso">
+          <button type="button" class="btn-sm" data-formula-weight="80">80 kg</button>
+          <button type="button" class="btn-sm" data-formula-weight="200">200 kg</button>
+          <button type="button" class="btn-sm" data-formula-weight="350">350 kg</button>
+          <button type="button" class="btn-sm" data-formula-weight="430">430 kg</button>
+          <button type="button" class="btn-sm" data-formula-weight="500">500 kg</button>
+          <button type="button" class="btn-sm" id="btnClearFormulaWeight" style="display:none;">Limpar</button>
+        </div>
+        <span class="calc-hint" id="formulaCalcHint">Informe o peso para ajustar todas as fórmulas automaticamente</span>
+      </div>
+      <div class="notice-bar danger" id="formulaPregnantWarn" style="display:none;">
+        <strong>Atenção Gestante:</strong> Animal marcado como <strong>PRENHE</strong>. Corticoides (Dexa) e medicamentos restritos estão sinalizados nas fórmulas abaixo.
+      </div>
       <div class="toolbar">
         <div class="search-box">
           <input type="search" id="formulaSearch" placeholder="Buscar fórmula personalizada ou protocolo por doença/remédio...">
@@ -268,8 +363,9 @@
     </section>
 
     <footer class="footer-tools">
-      <span>Farmácia &amp; Rebanho · Sincronização automática com Bot Discord via API</span>
+      <span>Farmácia &amp; Rebanho · Sincronização automática com Bot Discord via API<span id="offlineFooterInfo"></span></span>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn-sm btn-ok" id="btnInstallPwa" style="display:none;">Instalar App</button>
         <button type="button" class="btn-sm" id="btnExportJson">Backup JSON</button>
         <label class="btn-sm" style="border:1px solid var(--border);background:var(--surface);padding:4px 9px;border-radius:4px;cursor:pointer;font-weight:600;color:var(--text);">
           Restaurar JSON
@@ -489,6 +585,19 @@
           <div class="form-group">
             <label for="animalWeight">Peso atual (kg)</label>
             <input type="text" inputmode="decimal" id="animalWeight">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="animalAgeValue">Idade (atualiza todo mês)</label>
+            <input type="text" inputmode="numeric" id="animalAgeValue" placeholder="Ex: 8 (opcional)">
+          </div>
+          <div class="form-group">
+            <label for="animalAgeUnit">Unidade</label>
+            <select id="animalAgeUnit">
+              <option value="months">Meses</option>
+              <option value="years">Anos</option>
+            </select>
           </div>
         </div>
         <div class="form-row">
@@ -745,6 +854,131 @@
           <button type="button" class="btn-primary" id="btnSaveAndApplyFormula">Salvar e Aplicar</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Organizar Ordem das Abas -->
+  <div class="modal-backdrop" id="tabOrderModal">
+    <div class="modal">
+      <h2>Organizar Abas</h2>
+      <p style="margin:0 0 10px;font-size:0.82rem;color:var(--text-muted);">
+        Arraste pelo ícone <strong>⠿</strong> ou use os botões para mover qualquer aba. A primeira aba da lista abre por padrão. No PC, você também pode arrastar direto na barra.
+      </p>
+      <div class="tab-order-list" id="tabOrderList"></div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" class="btn-sm" id="btnResetTabOrder">Restaurar padrão</button>
+        <button type="button" class="btn-primary" data-close-modal="tabOrderModal">Concluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Fila Offline -->
+  <div class="modal-backdrop" id="offlineQueueModal">
+    <div class="modal">
+      <h2>Fila Offline Pendente</h2>
+      <p style="margin:0 0 10px;font-size:0.82rem;color:var(--text-muted);">
+        Alterações registradas sem internet. Elas são enviadas automaticamente assim que o sinal voltar.
+      </p>
+      <div id="offlineQueueList"></div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" class="btn-sm btn-danger" id="btnClearOfflineQueue">Limpar toda fila</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" data-close-modal="offlineQueueModal">Fechar</button>
+          <button type="button" class="btn-primary" id="btnFlushQueueNow">Sincronizar agora</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Scanner IA por Foto (Prateleira, NF Agropecuária, Pesagem/Bois) -->
+  <div class="modal-backdrop" id="aiVisionModal">
+    <div class="modal">
+      <h2>📷 Scanner IA por Foto</h2>
+      <div class="vision-mode-tabs">
+        <button type="button" class="vision-mode-btn active" data-vision-mode="shelf">💊 Prateleira / Trocas</button>
+        <button type="button" class="vision-mode-btn" data-vision-mode="invoice">🧾 NF Agropecuária</button>
+        <button type="button" class="vision-mode-btn" data-vision-mode="herd">🐄 Bois &amp; Pesagens</button>
+      </div>
+      <p id="visionModeHint" style="margin:0 0 8px;font-size:0.8rem;color:var(--text-muted);">
+        Fotografe remédios na prateleira ou balcão: a IA identifica todos, compara com seu estoque e avisa o que é duplicado ou melhor para trocar.
+      </p>
+      <div class="vision-dropzone">
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <label class="btn-sm btn-primary" style="cursor:pointer;display:inline-flex;align-items:center;">
+            📸 Tirar Foto / Galeria
+            <input type="file" id="visionFileInput" accept="image/*" style="display:none;">
+          </label>
+        </div>
+        <img id="visionPreviewImg" class="vision-preview-img" style="display:none;" alt="Prévia da foto">
+      </div>
+      <div class="form-group">
+        <label for="visionNoteInput">Instrução extra (opcional)</label>
+        <input type="text" id="visionNoteInput" placeholder="Ex: Quero opção segura pra vaca prenhe / Lote Bezerros">
+      </div>
+      <div id="visionStatusBox" style="font-size:0.82rem;color:var(--primary);font-weight:600;margin-bottom:8px;"></div>
+      <div id="visionResultBox"></div>
+      <div class="modal-footer" style="flex-wrap:wrap;">
+        <button type="button" data-close-modal="aiVisionModal">Fechar</button>
+        <button type="button" class="btn-primary" id="btnRunVisionAnalyze" disabled>Analisar Foto com IA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Ligação de Voz IA (Wi-Fi / 4G ao vivo no PWA) -->
+  <div class="modal-backdrop" id="voiceCallModal">
+    <div class="modal">
+      <div class="voice-call-card">
+        <h2 style="margin-bottom:2px;">📞 Assistente da Fazenda (Voz)</h2>
+        <div class="voice-timer" id="voiceCallTimer">00:00</div>
+        <div class="voice-orb-wrap">
+          <div class="voice-orb" id="voiceOrb">🎙️</div>
+        </div>
+        <div class="voice-status-text" id="voiceStatusText">Pronto para iniciar ligação por Wi-Fi/4G</div>
+        <p style="margin:0 0 10px;font-size:0.78rem;color:var(--text-muted);">
+          Pergunte o que comprar, doses por peso, carências, ou peça para lançar aplicação/pesagem/reposição falando normalmente.
+        </p>
+        <div class="voice-transcript" id="voiceTranscript">
+          <div class="voice-msg-tool">Toque em <strong>Iniciar Ligação</strong> para conversar em tempo real com acesso ao estoque e rebanho.</div>
+        </div>
+        <div class="voice-controls">
+          <button type="button" class="btn-voice" id="btnStartVoiceCall">📞 Iniciar Ligação</button>
+          <button type="button" class="btn-sm" id="btnMuteVoiceCall" style="display:none;">🔇 Mudo</button>
+          <button type="button" class="btn-sm btn-ai" id="btnPushToTalk" style="display:none;">🎙️ Falar Turno</button>
+          <button type="button" class="btn-danger" id="btnEndVoiceCall" style="display:none;">📵 Desligar</button>
+          <button type="button" data-close-modal="voiceCallModal" id="btnCloseVoiceModal">Fechar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Nav Mobile (iPhone / Android) -->
+  <nav class="bottom-nav" id="bottomNav" aria-label="Navegação rápida">
+    <button type="button" class="bottom-nav-btn active" data-btab="estoque"><span class="bnav-ico">💊</span><span>Estoque</span></button>
+    <button type="button" class="bottom-nav-btn" data-btab="rebanho"><span class="bnav-ico">🐄</span><span>Rebanho</span></button>
+    <button type="button" class="bottom-nav-btn" data-btab="formulas"><span class="bnav-ico">🧪</span><span>Fórmulas</span></button>
+    <button type="button" class="bottom-nav-btn" data-btab="protocolos"><span class="bnav-ico">🛡️</span><span>Carência</span></button>
+    <button type="button" class="bottom-nav-btn" id="btnMobileMore"><span class="bnav-ico">☰</span><span>Mais</span></button>
+  </nav>
+
+  <!-- Sheet "Mais" Mobile -->
+  <div class="more-sheet-backdrop" id="mobileMoreSheet">
+    <div class="more-sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Todas as Abas &amp; Ferramentas</strong>
+        <button type="button" class="btn-sm" id="btnCloseMoreSheet">Fechar</button>
+      </div>
+      <div class="more-sheet-grid" id="mobileMoreGrid">
+        <button type="button" data-more-tab="historico">📜 Histórico</button>
+        <button type="button" data-more-tab="sanitario">💉 Sanitário</button>
+        <button type="button" data-more-tab="financeiro">💰 Financeiro</button>
+        <button type="button" data-more-tab="viabilidade">📊 Compra Bezerro</button>
+        <button type="button" data-more-tab="bulas">📖 Bulas</button>
+        <button type="button" data-more-tab="alertas">⚠️ Alertas</button>
+        <button type="button" class="btn-voice" data-more-act="voice">📞 Ligar IA (Voz)</button>
+        <button type="button" class="btn-ai" data-more-act="vision">📷 Foto IA</button>
+        <button type="button" data-more-act="order-tabs">⇄ Organizar Abas</button>
+        <button type="button" data-more-act="theme">🌙 Claro / Escuro</button>
+      </div>
     </div>
   </div>
 

@@ -1,10 +1,17 @@
 import "dotenv/config";
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { getCatalogSnapshot, farmApi } from "./apiClient.js";
-import { isAudioAttachment, parseAudioCommand, parseTextCommand } from "./aiParser.js";
+import {
+  analyzeImageAttachment,
+  isAudioAttachment,
+  isImageAttachment,
+  parseAudioCommand,
+  parseTextCommand,
+} from "./aiParser.js";
 import {
   buildAgendaEmbed,
   handleButtonInteraction,
+  handleImageAnalysis,
   handleParsedIntent,
 } from "./actionHandler.js";
 import { startDailyScheduler } from "./scheduler.js";
@@ -51,38 +58,40 @@ client.on("messageCreate", async (message) => {
   const content = (message.content || "").trim();
   const lower = content.toLowerCase();
   const audioAttachment = [...message.attachments.values()].find(isAudioAttachment);
+  const imageAttachment = [...message.attachments.values()].find(isImageAttachment);
 
   try {
     // Atalhos diretos sem custo de IA
-    if (!audioAttachment && (lower === "!ajuda" || lower === "!help")) {
+    if (!audioAttachment && !imageAttachment && (lower === "!ajuda" || lower === "!help")) {
       await handleParsedIntent(message, { intent: "unknown", transcript: content, summary: "Ajuda" }, "discord_text");
       return;
     }
-    if (!audioAttachment && (lower === "!agenda" || lower === "!hoje")) {
+    if (!audioAttachment && !imageAttachment && (lower === "!agenda" || lower === "!hoje")) {
       await message.channel.sendTyping();
       const agenda = await farmApi.getAgenda(7);
       await message.reply({ embeds: [buildAgendaEmbed(agenda)] });
       return;
     }
-    if (!audioAttachment && lower === "!estoque") {
+    if (!audioAttachment && !imageAttachment && lower === "!estoque") {
       await message.channel.sendTyping();
       await handleParsedIntent(message, { intent: "query_stock", transcript: content, summary: "Consulta estoque" }, "discord_text");
       return;
     }
-    if (!audioAttachment && (lower === "!carencia" || lower === "!carência")) {
+    if (!audioAttachment && !imageAttachment && (lower === "!carencia" || lower === "!carência")) {
       await message.channel.sendTyping();
       await handleParsedIntent(message, { intent: "query_withdrawals", transcript: content, summary: "Consulta carências" }, "discord_text");
       return;
     }
-    if (!audioAttachment && (lower === "!resumo" || lower === "!financeiro")) {
+    if (!audioAttachment && !imageAttachment && (lower === "!resumo" || lower === "!financeiro")) {
       await message.channel.sendTyping();
       await handleParsedIntent(message, { intent: "query_finance", transcript: content, summary: "Resumo financeiro" }, "discord_text");
       return;
     }
 
-    if (!audioAttachment && !content) return;
+    if (!audioAttachment && !imageAttachment && !content) return;
 
-    console.log(`[bot] Recebido de ${message.author.username} (${audioAttachment ? "áudio" : "texto"}): ${content.slice(0, 80)}`);
+    const kindLabel = imageAttachment ? "foto" : audioAttachment ? "áudio" : "texto";
+    console.log(`[bot] Recebido de ${message.author.username} (${kindLabel}): ${content.slice(0, 80)}`);
     await message.channel.sendTyping();
     const typingTimer = setInterval(() => {
       message.channel.sendTyping().catch(() => {});
@@ -93,7 +102,11 @@ client.on("messageCreate", async (message) => {
       const snapshot = await getCatalogSnapshot();
       console.log(`[bot] Snapshot carregado em ${Date.now() - t0}ms (${snapshot.meds.length} meds)`);
 
-      if (audioAttachment) {
+      if (imageAttachment) {
+        const analysis = await analyzeImageAttachment(imageAttachment, content, snapshot);
+        console.log(`[bot] Imagem analisada: modo=${analysis.detectedMode}`);
+        await handleImageAnalysis(message, analysis, snapshot);
+      } else if (audioAttachment) {
         const parsed = await parseAudioCommand(audioAttachment, content, snapshot);
         console.log(`[bot] Intent áudio: ${parsed.intent}`);
         await handleParsedIntent(message, parsed, "discord_audio");

@@ -1,5 +1,28 @@
 import { escapeHtml, formatBrl, formatMl } from "../utils.js";
 
+function renderHorizontalChart(items, labelKey, valueKey, color = "var(--primary)") {
+  const valid = (items || []).filter((it) => Number(it[valueKey]) > 0).slice(0, 6);
+  if (valid.length === 0) return "";
+  const maxVal = Math.max(...valid.map((it) => Number(it[valueKey]) || 0), 1);
+  return `
+    <div class="chart-bars">
+      ${valid
+        .map((it) => {
+          const val = Number(it[valueKey]) || 0;
+          const pct = Math.max(4, Math.round((val / maxVal) * 100));
+          return `
+            <div class="chart-bar-row">
+              <span class="chart-bar-label" title="${escapeHtml(it[labelKey])}">${escapeHtml(it[labelKey])}</span>
+              <div class="chart-bar-track"><div class="chart-bar-fill" style="width:${pct}%;background:${color};"></div></div>
+              <span class="chart-bar-val">${formatBrl(val)}</span>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
 export function renderFinanceView(state) {
   const el = document.getElementById("financeContent");
   if (!el) return;
@@ -44,6 +67,7 @@ export function renderFinanceView(state) {
     <div class="grid-2">
       <div>
         <div class="section-heading">Gasto por Doença (${escapeHtml(rep.month)})</div>
+        ${renderHorizontalChart(rep.byDisease, "disease", "costBrl", "var(--primary)")}
         <div class="table-wrap">
           <table>
             <thead><tr><th>Doença / Motivo</th><th>Aplic.</th><th>Volume</th><th>Custo</th></tr></thead>
@@ -53,6 +77,7 @@ export function renderFinanceView(state) {
       </div>
       <div>
         <div class="section-heading">Gasto por Categoria (${escapeHtml(rep.month)})</div>
+        ${renderHorizontalChart(rep.byCategory, "category", "costBrl", "var(--info)")}
         <div class="table-wrap">
           <table>
             <thead><tr><th>Categoria</th><th>Aplic.</th><th>Volume</th><th>Custo</th></tr></thead>

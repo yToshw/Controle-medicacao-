@@ -372,10 +372,121 @@ export async function handleParsedIntent(message, parsed, source) {
   await message.reply({ embeds: [embed], components: [row] });
 }
 
+export async function handleImageAnalysis(message, analysis, snapshot) {
+  cleanupMaps();
+  const mode = analysis.detectedMode || "shelf";
+  const lines = [];
+  if (analysis.summary) lines.push(analysis.summary);
+
+  for (const al of analysis.clinicalAlerts || []) {
+    lines.push(`⚠️ ${al}`);
+  }
+
+  let hasActionable = false;
+  let confirmLabel = "Confirmar";
+
+  if (mode === "shelf" && Array.isArray(analysis.shelfItems) && analysis.shelfItems.length > 0) {
+    lines.push(`\n**Medicamentos identificados (${analysis.shelfItems.length}):**`);
+    for (const item of analysis.shelfItems.slice(0, 20)) {
+      const icon =
+        item.status === "upgrade"
+          ? "⭐ **TROCA/UPGRADE**"
+          : item.status === "duplicate"
+            ? "⚠️ **DUPLICADO**"
+            : item.status === "already_have"
+              ? "✓ Já tem"
+              : "🆕 **NOVO**";
+      lines.push(
+        `• ${icon} **${item.name}**${item.volumeMl ? ` (${fmtMl(item.volumeMl)})` : ""}${item.replacesMed ? ` vs *${item.replacesMed}*` : ""}\n  ${item.benefit} → _${item.recommendation}_`
+      );
+    }
+    const recommended = analysis.shelfItems.filter((i) => i.status === "upgrade" || i.status === "new");
+    if (recommended.length > 0) {
+      hasActionable = true;
+      confirmLabel = `Cadastrar/Repor ${recommended.length} Recomendado(s)`;
+    }
+  } else if (mode === "invoice" && analysis.invoice?.items?.length > 0) {
+    const inv = analysis.invoice;
+    lines.push(
+      `\n**Nota Fiscal${inv.supplier ? ` — ${inv.supplier}` : ""}${inv.totalBrl ? ` (${fmtBrl(inv.totalBrl)})` : ""}:**`
+    );
+    for (const it of inv.items.slice(0, 20)) {
+      const ml = it.totalMl || (it.quantityBottles || 1) * (it.volumePerBottleMl || 0);
+      lines.push(
+        `• **${it.name}** [${it.category === "med" ? "Remédio" : it.category === "feed" ? "Ração/Insumo" : "Outro"}]${ml ? ` · +${fmtMl(ml)}` : ""}${it.totalPriceBrl ? ` · ${fmtBrl(it.totalPriceBrl)}` : ""}`
+      );
+    }
+    if (inv.items.some((i) => i.category === "med")) {
+      hasActionable = true;
+      confirmLabel = "Dar Entrada da NF no Estoque";
+    }
+  } else if (mode === "herd" && analysis.herd) {
+    const h = analysis.herd;
+    lines.push(
+      `\n**Contagem identificada:** **${h.totalHeadCount || (h.entries || []).length} cabeça(s)**${h.categorySummary ? ` (${h.categorySummary})` : ""}`
+    );
+    if (h.notes) lines.push(h.notes);
+    if (Array.isArray(h.entries) && h.entries.length > 0) {
+      lines.push(
+        "\n**Animais / Pesagens lidas:**\n" +
+          h.entries
+            .slice(0, 25)
+            .map(
+              (e) =>
+                `• Brinco **${e.tagCode || "?"}**${e.name ? ` (${e.name})` : ""}${e.weightKg ? ` — **${e.weightKg} kg**` : ""}${e.sex ? ` · ${e.sex}` : ""}`
+            )
+            .join("\n")
+      );
+      hasActionable = true;
+      confirmLabel = `Lançar ${h.entries.length} Registro(s) no Rebanho`;
+    }
+  }
+
+  const titleMap = {
+    shelf: "Scanner IA — Prateleira & Sugestões de Troca",
+    invoice: "Scanner IA — Nota Fiscal Agropecuária",
+    herd: "Scanner IA — Contagem de Bois & Pesagens",
+  };
+
+  const embed = new EmbedBuilder()
+    .setTitle(titleMap[mode] || "Análise de Imagem IA")
+    .setColor(0x0369a1)
+    .setDescription(lines.join("\n").slice(0, 4000))
+    .setTimestamp();
+
+  const components = [];
+  if (hasActionable) {
+    const tokenId = crypto.randomBytes(5).toString("hex");
+    pendingActions.set(tokenId, {
+      createdAt: Date.now(),
+      userId: message.author.id,
+      actor: message.author.username,
+      source: "discord_text",
+      kind: "image_apply",
+      analysis,
+      snapshot,
+    });
+    components.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`confirm_img:${tokenId}`)
+          .setLabel(confirmLabel.slice(0, 80))
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId(`cancel:${tokenId}`)
+          .setLabel("Cancelar")
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
+  }
+
+  await message.reply({ embeds: [embed], components });
+}
+
 export async function handleButtonInteraction(interaction, allowedUserIds) {
   cleanupMaps();
   const [action, tokenId] = (interaction.customId || "").split(":");
-  if (!["confirm", "cancel", "undo"].includes(action) || !tokenId) return;
+  if (!["confirm", "confirm_img", "cancel", "undo"].includes(action) || !tokenId) return;
 
   if (allowedUserIds.size > 0 && !allowedUserIds.has(interaction.user.id)) {
     await interaction.reply({ content: "Você não tem permissão para confirmar ações neste canal.", ephemeral: true });
@@ -413,6 +524,138 @@ export async function handleButtonInteraction(interaction, allowedUserIds) {
       .setColor(0x64748b)
       .addFields({ name: "Reversão", value: results.join("\n").slice(0, 1000) });
     await interaction.editReply({ embeds: [embed], components: [] });
+    return;
+  }
+
+  if (action === "confirm_img") {
+    const pending = pendingActions.get(tokenId);
+    if (!pending || pending.kind !== "image_apply") {
+      await interaction.reply({ content: "Essa análise de imagem expirou ou já foi aplicada.", ephemeral: true });
+      return;
+    }
+    pendingActions.delete(tokenId);
+    await interaction.deferUpdate();
+
+    const { analysis, snapshot, actor } = pending;
+    const mode = analysis.detectedMode || "shelf";
+    const doneLines = [];
+    try {
+      if (mode === "shelf") {
+        const items = (analysis.shelfItems || []).filter((i) => i.status === "upgrade" || i.status === "new");
+        for (const it of items) {
+          const existing = (snapshot.meds || []).find((m) => m.name.toLowerCase() === it.name.toLowerCase());
+          const vol = Number(it.volumeMl) > 0 ? Number(it.volumeMl) : 100;
+          if (existing) {
+            await farmApi.restockMed({
+              medicationId: existing.id,
+              addMl: vol,
+              bottleVolumeMl: vol,
+              bottlePriceBrl: it.estimatedPriceBrl || undefined,
+              source: "discord_text",
+              actor,
+              note: `Scanner Foto Discord: ${it.recommendation || ""}`.slice(0, 140),
+            });
+            doneLines.push(`• Reposto **${existing.name}** (+${fmtMl(vol)})`);
+          } else {
+            await farmApi.createMed({
+              name: it.name,
+              current: vol,
+              capacity: vol,
+              minStockMl: 20,
+              bottlePriceBrl: it.estimatedPriceBrl || 0,
+              note: [it.activeIngredient, it.benefit].filter(Boolean).join(" · ").slice(0, 140),
+            });
+            doneLines.push(`• Cadastrado **${it.name}** (${fmtMl(vol)})`);
+          }
+        }
+      } else if (mode === "invoice") {
+        const medsItems = (analysis.invoice?.items || []).filter((i) => i.category === "med");
+        for (const it of medsItems) {
+          const totalMl =
+            Number(it.totalMl) > 0
+              ? Number(it.totalMl)
+              : (Number(it.quantityBottles) || 1) * (Number(it.volumePerBottleMl) || 100);
+          const bottleVol = Number(it.volumePerBottleMl) > 0 ? Number(it.volumePerBottleMl) : totalMl;
+          const key = (it.matchedMedName || it.name || "").toLowerCase();
+          const existing = (snapshot.meds || []).find(
+            (m) => m.name.toLowerCase() === key || m.name.toLowerCase().includes(key)
+          );
+          if (existing) {
+            await farmApi.restockMed({
+              medicationId: existing.id,
+              addMl: totalMl,
+              bottleVolumeMl: bottleVol,
+              bottlePriceBrl: it.unitPriceBrl || it.totalPriceBrl || undefined,
+              lotNumber: it.lotNumber || undefined,
+              expiresAt: it.expiresAt || undefined,
+              source: "discord_text",
+              actor,
+              note: `NF ${analysis.invoice?.supplier || "Agropecuária"}`,
+            });
+            doneLines.push(`• NF reposta: **${existing.name}** (+${fmtMl(totalMl)})`);
+          } else {
+            await farmApi.createMed({
+              name: it.name,
+              current: totalMl,
+              capacity: bottleVol,
+              minStockMl: 20,
+              lotNumber: it.lotNumber || "",
+              expiresAt: it.expiresAt || null,
+              bottlePriceBrl: it.unitPriceBrl || it.totalPriceBrl || 0,
+              note: `NF ${analysis.invoice?.supplier || "Agropecuária"}`,
+            });
+            doneLines.push(`• NF cadastrada: **${it.name}** (${fmtMl(totalMl)})`);
+          }
+        }
+      } else if (mode === "herd") {
+        for (const en of analysis.herd?.entries || []) {
+          const tag = String(en.tagCode || "").trim();
+          const existing = (snapshot.animals || []).find(
+            (a) =>
+              (tag && String(a.tagCode).toLowerCase() === tag.toLowerCase()) ||
+              (en.name && a.name && a.name.toLowerCase() === en.name.toLowerCase())
+          );
+          if (existing && Number(en.weightKg) > 0) {
+            await farmApi.recordWeighing({
+              animalId: existing.id,
+              weightKg: Number(en.weightKg),
+              source: "discord_text",
+            });
+            doneLines.push(`• Pesagem **${existing.tagCode}**: ${en.weightKg} kg`);
+          } else if (tag) {
+            const created = await farmApi.createAnimal({
+              tagCode: tag,
+              name: en.name || "",
+              category: en.category || "Garrote",
+              sex: en.sex === "F" ? "F" : "M",
+              lastWeightKg: Number(en.weightKg) || 0,
+              note: en.note || "Foto via Discord",
+            });
+            if (Number(en.weightKg) > 0 && created?.animal?.id) {
+              await farmApi.recordWeighing({
+                animalId: created.animal.id,
+                weightKg: Number(en.weightKg),
+                source: "discord_text",
+              });
+            }
+            doneLines.push(`• Novo animal **${tag}**${en.weightKg ? ` (${en.weightKg} kg)` : ""}`);
+          }
+        }
+      }
+
+      const embed = new EmbedBuilder()
+        .setTitle("Foto Processada e Salva na Nuvem")
+        .setColor(0x16a34a)
+        .setDescription(doneLines.length ? doneLines.join("\n").slice(0, 4000) : "Nenhum item pendente para gravar.")
+        .setTimestamp();
+      await interaction.editReply({ embeds: [embed], components: [] });
+    } catch (err) {
+      const embed = new EmbedBuilder()
+        .setTitle("Erro ao aplicar itens da foto")
+        .setColor(0xdc2626)
+        .setDescription(err.message || "Falha ao salvar itens.");
+      await interaction.editReply({ embeds: [embed], components: [] });
+    }
     return;
   }
 

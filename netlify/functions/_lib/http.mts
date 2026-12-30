@@ -33,6 +33,12 @@ export function newId(prefix: string): string {
   return `${prefix}_${randomUUID().slice(0, 12)}`;
 }
 
+export function getHudBarCapacity(current: number): number {
+  const cur = Math.max(0, Number(current) || 0);
+  if (cur <= 50) return 50;
+  return 70 + Math.floor((cur - 50) / 20) * 20;
+}
+
 export function autoScaleCapacity(current: number, capacity: number): number {
   const safeCap = Math.max(1, Number(capacity) || 100);
   if (current <= safeCap) return safeCap;
@@ -66,6 +72,19 @@ export function toDateOnly(val: unknown): string | null {
   if (!s) return null;
   const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
   return m ? m[1] : null;
+}
+
+export function birthDateFromAgeMonths(ageMonths: number, refDateIso = todayIsoDate()): string {
+  const safeMonths = Math.max(0, Math.round(Number(ageMonths) || 0));
+  const [y, m, d] = refDateIso.slice(0, 10).split("-").map(Number);
+  const total = y * 12 + (m - 1) - safeMonths;
+  const targetYear = Math.floor(total / 12);
+  const targetMonthZero = ((total % 12) + 12) % 12;
+  const daysInMonth = new Date(Date.UTC(targetYear, targetMonthZero + 1, 0)).getUTCDate();
+  const targetDay = Math.min(d, daysInMonth);
+  const mm = String(targetMonthZero + 1).padStart(2, "0");
+  const dd = String(targetDay).padStart(2, "0");
+  return `${targetYear}-${mm}-${dd}`;
 }
 
 export function toIsoString(val: unknown): string {

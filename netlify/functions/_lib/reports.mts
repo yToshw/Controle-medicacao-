@@ -6,6 +6,7 @@ import {
 import {
   addDaysIsoDate,
   escapeCsvCell,
+  getHudBarCapacity,
   round2,
   todayIsoDate,
 } from "./http.mts";
@@ -127,7 +128,8 @@ export function findPaddockByIdOrName(
 
 export function isLowStockMed(m: MedRecord): boolean {
   if (m.active === false) return false;
-  const pct = m.capacity > 0 ? (m.current / m.capacity) * 100 : 0;
+  const hudCap = getHudBarCapacity(m.current);
+  const pct = hudCap > 0 ? (m.current / hudCap) * 100 : 0;
   return m.current <= m.minStockMl || pct <= 20;
 }
 

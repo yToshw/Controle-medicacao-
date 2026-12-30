@@ -83,4 +83,14 @@ export const api = {
   getAgenda: (days = 7) => request(`/api/agenda?days=${days}`),
   getFinance: (month = "") => request(`/api/reports/finance${month ? `?month=${month}` : ""}`),
   getFinanceCsvUrl: (month = "") => `/api/reports/finance?format=csv${month ? `&month=${month}` : ""}`,
+  calcDose: (med, weight = 0, animalTag = "") => {
+    const qs = new URLSearchParams({ med: String(med || "") });
+    if (weight > 0) qs.set("weight", String(weight));
+    if (animalTag) qs.set("animalTag", String(animalTag));
+    return request(`/api/clinical/dose?${qs.toString()}`);
+  },
+
+  analyzeImage: (data) => request("/api/ai/analyze-image", { method: "POST", body: JSON.stringify(data) }),
+  getVoiceToken: () => request("/api/ai/voice-token", { method: "POST" }),
+  voiceTurn: (data) => request("/api/ai/voice-turn", { method: "POST", body: JSON.stringify(data) }),
 };

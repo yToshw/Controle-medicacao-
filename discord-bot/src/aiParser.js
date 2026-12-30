@@ -2,7 +2,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 const FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
-const MODEL_TIMEOUT_MS = 12000;
+const MODEL_TIMEOUT_MS = 25000;
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -171,6 +171,158 @@ export function isAudioAttachment(attachment) {
     ct.startsWith("audio/") ||
     /\.(ogg|opus|mp3|wav|m4a|webm)$/i.test(name)
   );
+}
+
+export function isImageAttachment(attachment) {
+  const ct = (attachment.contentType || "").toLowerCase();
+  const name = (attachment.name || "").toLowerCase();
+  return (
+    ct.startsWith("image/") ||
+    /\.(jpg|jpeg|png|webp|heic|heif)$/i.test(name)
+  );
+}
+
+function inferImageMimeType(attachment) {
+  const ct = (attachment.contentType || "").toLowerCase();
+  if (ct.startsWith("image/")) return ct.split(";")[0];
+  const name = (attachment.name || "").toLowerCase();
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".webp")) return "image/webp";
+  return "image/jpeg";
+}
+
+const IMAGE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    detectedMode: { type: Type.STRING, enum: ["shelf", "invoice", "herd"] },
+    summary: { type: Type.STRING },
+    clinicalAlerts: { type: Type.ARRAY, items: { type: Type.STRING } },
+    shelfItems: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: { type: Type.STRING },
+          activeIngredient: { type: Type.STRING },
+          volumeMl: { type: Type.NUMBER },
+          status: { type: Type.STRING, enum: ["upgrade", "new", "duplicate", "already_have"] },
+          replacesMed: { type: Type.STRING },
+          benefit: { type: Type.STRING },
+          recommendation: { type: Type.STRING },
+          estimatedPriceBrl: { type: Type.NUMBER },
+        },
+        required: ["name", "status", "benefit", "recommendation"],
+      },
+    },
+    invoice: {
+      type: Type.OBJECT,
+      properties: {
+        supplier: { type: Type.STRING },
+        date: { type: Type.STRING },
+        totalBrl: { type: Type.NUMBER },
+        items: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              matchedMedName: { type: Type.STRING },
+              category: { type: Type.STRING, enum: ["med", "feed", "other"] },
+              quantityBottles: { type: Type.NUMBER },
+              volumePerBottleMl: { type: Type.NUMBER },
+              totalMl: { type: Type.NUMBER },
+              unitPriceBrl: { type: Type.NUMBER },
+              totalPriceBrl: { type: Type.NUMBER },
+              lotNumber: { type: Type.STRING },
+              expiresAt: { type: Type.STRING },
+            },
+            required: ["name", "category"],
+          },
+        },
+      },
+    },
+    herd: {
+      type: Type.OBJECT,
+      properties: {
+        kind: { type: Type.STRING, enum: ["weigh_sheet", "cattle_photo"] },
+        totalHeadCount: { type: Type.NUMBER },
+        categorySummary: { type: Type.STRING },
+        notes: { type: Type.STRING },
+        entries: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              tagCode: { type: Type.STRING },
+              name: { type: Type.STRING },
+              weightKg: { type: Type.NUMBER },
+              sex: { type: Type.STRING },
+              category: { type: Type.STRING },
+              ageMonths: { type: Type.NUMBER },
+              note: { type: Type.STRING },
+            },
+          },
+        },
+      },
+    },
+  },
+  required: ["detectedMode", "summary"],
+};
+
+export async function analyzeImageAttachment(attachment, caption, snapshot) {
+  const ai = getAi();
+  const res = await fetch(attachment.url);
+  if (!res.ok) {
+    throw new Error(`Falha ao baixar imagem do Discord (HTTP ${res.status}).`);
+  }
+  const arrayBuf = await res.arrayBuffer();
+  if (arrayBuf.byteLength > 15 * 1024 * 1024) {
+    throw new Error("Imagem muito grande (máximo 15 MB).");
+  }
+  const base64Image = Buffer.from(arrayBuf).toString("base64");
+  const mimeType = inferImageMimeType(attachment);
+
+  const medNames = (snapshot.meds || []).map((m) => `${m.name} (${m.currentMl} ml)`).join(", ");
+  const animalList = (snapshot.animals || [])
+    .slice(0, 60)
+    .map((a) => `${a.tagCode}${a.name ? `/${a.name}` : ""}${a.lastWeightKg ? ` ${a.lastWeightKg}kg` : ""}`)
+    .join(", ");
+
+  const systemInstruction = [
+    "Você é médico-veterinário auditor de farmácia e manejo bovino no Sul do Brasil (SC).",
+    "Detecte automaticamente se a foto é:",
+    "1) shelf: prateleira/balcão com frascos de remédios — identifique todos, compare com o estoque atual, explique o benefício de cada um, marque duplicidades (ex: várias oxitetraciclinas) e destaque explicitamente UPGRADES/TROCAS (ex: AINE não-abortivo vs Dexa; Izoot B12 28d vs Imizol 241d; penicilina cobrindo lacuna).",
+    "2) invoice: nota fiscal ou cupom de agropecuária — extraia fornecedor, data, total e itens (remédios com totalMl, preço, lote e validade; rações como feed).",
+    "3) herd: caderno/folha de pesagem e brincos (transcreva entries[]) OU foto real de lote de bois (conte totalHeadCount e descreva categorias).",
+    "",
+    `Estoque atual: ${medNames || "(vazio)"}`,
+    `Animais cadastrados: ${animalList || "(nenhum)"}`,
+    "Preserve regras clínicas: nunca juntar Pirosan + Izoot/Imizol; Dexa é abortiva em prenhes; priorize carência curta para corte.",
+  ].join("\n");
+
+  const response = await generateWithFallback(ai, {
+    contents: [
+      {
+        role: "user",
+        parts: [
+          { inlineData: { data: base64Image, mimeType } },
+          {
+            text: caption
+              ? `Analise a imagem com precisão. Legenda do pecuarista: ${caption}`
+              : "Analise esta imagem automaticamente (prateleira de remédios, NF de agropecuária ou bois/pesagens) e retorne o JSON.",
+          },
+        ],
+      },
+    ],
+    config: {
+      systemInstruction,
+      responseMimeType: "application/json",
+      responseSchema: IMAGE_SCHEMA,
+      temperature: 0.15,
+    },
+  });
+
+  return JSON.parse(response.text || "{}");
 }
 
 export async function parseTextCommand(text, snapshot) {

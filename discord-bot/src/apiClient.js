@@ -41,8 +41,12 @@ export const farmApi = {
   },
   applyMeds: (payload) =>
     apiRequest("/api/meds/apply", { method: "POST", body: JSON.stringify(payload) }),
+  createMed: (payload) =>
+    apiRequest("/api/meds", { method: "POST", body: JSON.stringify(payload) }),
   restockMed: (payload) =>
     apiRequest("/api/meds/restock", { method: "POST", body: JSON.stringify(payload) }),
+  createAnimal: (payload) =>
+    apiRequest("/api/animals", { method: "POST", body: JSON.stringify(payload) }),
   recordWeighing: (payload) =>
     apiRequest("/api/weighings", { method: "POST", body: JSON.stringify(payload) }),
   movePaddock: (payload) =>
